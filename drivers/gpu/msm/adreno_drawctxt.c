@@ -5,6 +5,7 @@
  */
 
 #include <linux/debugfs.h>
+#include <linux/kernel_stat.h>
 
 #include "adreno.h"
 #include "adreno_pm4types.h"
@@ -145,6 +146,15 @@ int adreno_drawctxt_wait(struct adreno_device *adreno_dev,
 	struct adreno_context *drawctxt = ADRENO_CONTEXT(context);
 	int ret;
 	long ret_temp;
+#ifdef CONFIG_VIOLET_DBG
+	static atomic_t violet_dbg_waits = ATOMIC_INIT(0);
+	unsigned long start = jiffies;
+	unsigned int retired0 = 0, retired1 = 0, queued = 0, irqs0, ms;
+	int irq = device->pwrctrl.interrupt_num;
+
+	irqs0 = irq > 0 ? kstat_irqs_usr(irq) : 0;
+	kgsl_readtimestamp(device, context, KGSL_TIMESTAMP_RETIRED, &retired0);
+#endif
 
 	if (kgsl_context_detached(context))
 		return -ENOENT;
@@ -166,9 +176,50 @@ int adreno_drawctxt_wait(struct adreno_device *adreno_dev,
 	if (timeout == 0)
 		timeout = UINT_MAX;
 
+#ifdef CONFIG_VIOLET_DBG
+	/*
+	 * Wait in 5 s slices and, each time a slice runs out, show the
+	 * context: its queued/submitted/started/retired timestamps, the sync
+	 * points its next command waits for, and the ringbuffer pointers.
+	 * The wait itself is unchanged.
+	 */
+	{
+		static atomic_t violet_dbg_dumps = ATOMIC_INIT(0);
+		long remaining = msecs_to_jiffies(timeout);
+
+		for (;;) {
+			long slice = min_t(long, remaining, 5 * HZ);
+			struct adreno_ringbuffer *rb = drawctxt->rb;
+			unsigned int rb_retired = 0;
+
+			ret_temp = wait_event_interruptible_timeout(drawctxt->waiting,
+					_check_context_timestamp(device, context, timestamp),
+					slice);
+			if (ret_temp || remaining == slice)
+				break;
+			if (remaining != MAX_SCHEDULE_TIMEOUT)
+				remaining -= slice;
+			if (atomic_inc_return(&violet_dbg_dumps) > 30)
+				continue;
+			if (rb)
+				adreno_rb_readtimestamp(adreno_dev, rb,
+					KGSL_TIMESTAMP_RETIRED, &rb_retired);
+			pr_info("violet_dbg: gpu wait: %s ctx %u ts %u still waiting after %u ms (timeout %u), gpu irqs +%u, state 0x%x, rb%d rptr %u wptr %u ts %u retired %u, inflight %u\n",
+				current->comm, context->id, timestamp,
+				jiffies_to_msecs(jiffies - start), timeout,
+				irq > 0 ? kstat_irqs_usr(irq) - irqs0 : 0,
+				device->state, rb ? rb->id : -1,
+				rb ? adreno_get_rptr(rb) : 0, rb ? rb->wptr : 0,
+				rb ? rb->timestamp : 0, rb_retired,
+				adreno_dev->dispatcher.inflight);
+			adreno_drawctxt_dump(device, context);
+		}
+	}
+#else
 	ret_temp = wait_event_interruptible_timeout(drawctxt->waiting,
 			_check_context_timestamp(device, context, timestamp),
 			msecs_to_jiffies(timeout));
+#endif
 
 	if (ret_temp <= 0) {
 		kgsl_cancel_event(device, &context->events, timestamp,
@@ -190,6 +241,22 @@ int adreno_drawctxt_wait(struct adreno_device *adreno_dev,
 
 done:
 	trace_adreno_drawctxt_wait_done(-1, context->id, timestamp, ret);
+#ifdef CONFIG_VIOLET_DBG
+	/*
+	 * Log waits of 100 ms or more: if the retired timestamp has passed
+	 * the one waited for, the GPU finished but the waiter wasn't woken;
+	 * if not, the GPU hasn't finished.
+	 */
+	ms = jiffies_to_msecs(jiffies - start);
+	if (ms >= 100 && atomic_inc_return(&violet_dbg_waits) <= 100) {
+		kgsl_readtimestamp(device, context, KGSL_TIMESTAMP_RETIRED, &retired1);
+		kgsl_readtimestamp(device, context, KGSL_TIMESTAMP_QUEUED, &queued);
+		pr_info("violet_dbg: gpu wait: %s ctx %u ts %u retired %u->%u queued %u, %u ms, ret %d, gpu irqs +%u, state 0x%x\n",
+			current->comm, context->id, timestamp, retired0, retired1,
+			queued, ms, ret,
+			irq > 0 ? kstat_irqs_usr(irq) - irqs0 : 0, device->state);
+	}
+#endif
 	return ret;
 }
 
