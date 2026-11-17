@@ -166,6 +166,23 @@ long kgsl_ioctl_helper(struct file *filep, unsigned int cmd, unsigned long arg,
 	if (ret == 0 && _IOC_SIZE(cmds[nr].cmd))
 		ret = kgsl_ioctl_copy_out(cmds[nr].cmd, cmd, arg, data);
 
+#ifdef CONFIG_VIOLET_DBG
+	/*
+	 * Log failed calls, with the first words of their argument (for the
+	 * submit calls, the context id and the timestamp), to find the GPU
+	 * submissions that never reach the queue.
+	 */
+	if (ret < 0 && ret != -ETIMEDOUT && ret != -ERESTARTSYS &&
+	    ret != -EAGAIN && ret != -EINTR) {
+		static atomic_t violet_dbg_fails = ATOMIC_INIT(0);
+		u32 *w = (u32 *)data;
+
+		if (atomic_inc_return(&violet_dbg_fails) <= 200)
+			pr_info("violet_dbg: kgsl ioctl 0x%08x (nr 0x%02x) from %s: %ld [%08x %08x %08x %08x %08x %08x %08x %08x]\n",
+				cmd, nr, current->comm, ret, w[0], w[1], w[2],
+				w[3], w[4], w[5], w[6], w[7]);
+	}
+#endif
 	return ret;
 }
 
