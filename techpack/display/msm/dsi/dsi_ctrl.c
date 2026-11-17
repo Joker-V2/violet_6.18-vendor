@@ -373,6 +373,76 @@ dsi_ctrl_get_aspace(struct dsi_ctrl *dsi_ctrl,
 	return msm_gem_smmu_address_space_get(dsi_ctrl->drm_dev, domain);
 }
 
+#ifdef CONFIG_VIOLET_DBG
+#include <linux/clk-provider.h>
+#include "dsi_pll.h"
+extern struct dsi_pll_resource *violet_dbg_dsi_pll;
+
+static void violet_dbg_dump_regs(const char *name, void __iomem *base,
+				 u32 len)
+{
+	u32 off;
+
+	if (!base)
+		return;
+	for (off = 0; off < len; off += 0x20)
+		pr_info("violet_dbg: %s %03x: %08x %08x %08x %08x %08x %08x %08x %08x\n",
+			name, off, readl_relaxed(base + off),
+			readl_relaxed(base + off + 0x4),
+			readl_relaxed(base + off + 0x8),
+			readl_relaxed(base + off + 0xc),
+			readl_relaxed(base + off + 0x10),
+			readl_relaxed(base + off + 0x14),
+			readl_relaxed(base + off + 0x18),
+			readl_relaxed(base + off + 0x1c));
+}
+
+static void violet_dbg_clk(const char *name, struct clk *clk)
+{
+	struct clk_hw *hw = clk ? __clk_get_hw(clk) : NULL;
+	struct clk_hw *parent = hw ? clk_hw_get_parent(hw) : NULL;
+
+	if (!hw)
+		return;
+	pr_info("violet_dbg: clk %s (%s): %lu Hz, %s, parent %s %lu Hz\n",
+		name, clk_hw_get_name(hw), clk_get_rate(clk),
+		__clk_is_enabled(clk) ? "on" : "off",
+		parent ? clk_hw_get_name(parent) : "none",
+		parent ? clk_hw_get_rate(parent) : 0);
+}
+
+/*
+ * Show the DSI controller, PLL and PHY registers and the link clocks the
+ * first times a command DMA never completes.
+ */
+static void violet_dbg_dsi_dump(struct dsi_ctrl *dsi_ctrl)
+{
+	static atomic_t dumps = ATOMIC_INIT(0);
+	struct dsi_ctrl_clk_info *ci = &dsi_ctrl->clk_info;
+	struct dsi_pll_resource *pll = violet_dbg_dsi_pll;
+
+	if (atomic_inc_return(&dumps) > 2)
+		return;
+	pr_info("violet_dbg: dsi-ctrl-%d command DMA never completed, iova 0x%llx len %u\n",
+		dsi_ctrl->cell_index, (u64)dsi_ctrl->cmd_buffer_iova,
+		dsi_ctrl->cmd_len);
+	violet_dbg_clk("byte", ci->hs_link_clks.byte_clk);
+	violet_dbg_clk("pixel", ci->hs_link_clks.pixel_clk);
+	violet_dbg_clk("byte_intf", ci->hs_link_clks.byte_intf_clk);
+	violet_dbg_clk("esc", ci->lp_link_clks.esc_clk);
+	violet_dbg_clk("byte_rcg", ci->rcg_clks.byte_clk);
+	violet_dbg_clk("pixel_rcg", ci->rcg_clks.pixel_clk);
+	violet_dbg_dump_regs("dsi", dsi_ctrl->hw.base, 0x300);
+	if (pll) {
+		pr_info("violet_dbg: dsi pll: vco %lld current %lld byte %lld pclk %lld\n",
+			pll->vco_rate, pll->vco_current_rate,
+			pll->byteclk_rate, pll->pclk_rate);
+		violet_dbg_dump_regs("phy", pll->phy_base, 0x100);
+		violet_dbg_dump_regs("pll", pll->pll_base, 0x100);
+	}
+}
+#endif
+
 static void dsi_ctrl_dma_cmd_wait_for_done(struct dsi_ctrl *dsi_ctrl)
 {
 	int ret = 0;
@@ -399,6 +469,9 @@ static void dsi_ctrl_dma_cmd_wait_for_done(struct dsi_ctrl *dsi_ctrl)
 			SDE_EVT32(dsi_ctrl->cell_index, SDE_EVTLOG_ERROR);
 			DSI_CTRL_ERR(dsi_ctrl,
 					"Command transfer failed\n");
+#ifdef CONFIG_VIOLET_DBG
+			violet_dbg_dsi_dump(dsi_ctrl);
+#endif
 		}
 		dsi_ctrl_disable_status_interrupt(dsi_ctrl,
 					DSI_SINT_CMD_MODE_DMA_DONE);

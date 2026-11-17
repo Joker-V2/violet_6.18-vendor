@@ -555,6 +555,11 @@ static int dsi_pll_14nm_calc_divs(struct dsi_pll_14nm *pll)
 	return 0;
 }
 
+#ifdef CONFIG_VIOLET_DBG
+/* For dsi_ctrl.c's dump when a DSI command never goes out */
+struct dsi_pll_resource *violet_dbg_dsi_pll;
+#endif
+
 int dsi_pll_14nm_configure(void *pll_rsc, bool commit)
 {
 	struct dsi_pll_resource *rsc = pll_rsc;
@@ -584,6 +589,12 @@ int dsi_pll_14nm_configure(void *pll_rsc, bool commit)
 	dsi_pll_14nm_calc_vco_count(pll);
 	dsi_pll_14nm_commit(pll);
 
+#ifdef CONFIG_VIOLET_DBG
+	violet_dbg_dsi_pll = rsc;
+	pr_info("violet_dbg: dsi pll: byte %lld pclk %lld vco %lld n1 %u n2 %u\n",
+		rsc->byteclk_rate, rsc->pclk_rate, rsc->vco_rate,
+		pll->out.pll_n1div, pll->out.pll_n2div);
+#endif
 	return 0;
 }
 
@@ -613,6 +624,10 @@ int dsi_pll_14nm_toggle(void *pll_rsc, bool prepare)
 		DSI_PLL_ERR(rsc, "lock failed\n");
 		return -EINVAL;
 	}
+#ifdef CONFIG_VIOLET_DBG
+	pr_info("violet_dbg: dsi pll: locked, status 0x%x\n",
+		DSI_PLL_REG_R(rsc->pll_base, DSIPHY_PLL_RESET_SM_READY_STATUS));
+#endif
 
 	DSI_PLL_DBG(rsc, "locked\n");
 	return 0;
