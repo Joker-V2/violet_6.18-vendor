@@ -199,9 +199,18 @@ static void sde_hw_set_axi_halt(struct sde_hw_vbif *vbif)
 static void sde_hw_clear_axi_halt(struct sde_hw_vbif *vbif)
 {
 	struct sde_hw_blk_reg_map *c = &vbif->hw;
+#ifdef CONFIG_VIOLET_DBG
+	u32 ctrl0 = SDE_REG_READ(c, VBIF_AXI_HALT_CTRL0);
+	u32 ctrl1 = SDE_REG_READ(c, VBIF_AXI_HALT_CTRL1);
+#endif
 
 	SDE_REG_WRITE(c, VBIF_AXI_HALT_CTRL0, 0);
 	wmb(); /* make sure that axi transactions are released */
+#ifdef CONFIG_VIOLET_DBG
+	pr_info("violet_dbg: vbif%d axi halt: ctrl0 0x%x ctrl1 0x%x -> ctrl0 0x%x ctrl1 0x%x\n",
+		vbif->idx, ctrl0, ctrl1, SDE_REG_READ(c, VBIF_AXI_HALT_CTRL0),
+		SDE_REG_READ(c, VBIF_AXI_HALT_CTRL1));
+#endif
 }
 
 static int sde_hw_get_axi_halt_status(struct sde_hw_vbif *vbif)
