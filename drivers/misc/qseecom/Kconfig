@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config QSEECOM
+	tristate "QTI Secure Execution Communicator driver"
+	depends on QCOM_SCM && DMABUF_HEAPS_MSM_LEGACY_ION
+	select QTEE_SHM_BRIDGE
+	help
+	  Provides a communication interface between userspace and
+	  QTI Secure Execution Environment (QSEE) using Secure Channel
+	  Manager (SCM) interface. It exposes APIs for both userspace and
+	  kernel clients.
