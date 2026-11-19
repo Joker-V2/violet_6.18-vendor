@@ -14,14 +14,12 @@
 #include <linux/mod_devicetable.h>
 #include <linux/of_platform.h>
 #include <linux/of_reserved_mem.h>
-#include <linux/qcom_scm.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/dma-mapping.h>
 #include <linux/qtee_shmbridge.h>
 #include <linux/of_platform.h>
 
-#include <linux/gunyah/gh_rm_drv.h>
 
-#include "qtee_shmbridge_internal.h"
 
 #define DEFAULT_BRIDGE_SIZE	SZ_4M	/*4M*/
 #define MIN_BRIDGE_SIZE		SZ_4K   /*4K*/
@@ -212,7 +210,7 @@ static int32_t qtee_shmbridge_list_dec_refcount_locked(uint64_t handle)
 
 				if (entry->ref_count == 0) {
 				// All valid reference are freed, it's time to delete the bridge
-					ret = qcom_scm_delete_shm_bridge(handle);
+					ret = qcom_scm_shm_bridge_delete(handle);
 					if (ret) {
 						pr_err(" %s: Failed to del bridge %lld, ret = %d\n"
 							, __func__, handle, ret);
@@ -309,8 +307,6 @@ int32_t qtee_shmbridge_register(
 	uint64_t ns_vmids = 0;
 	int i = 0;
 
-	gh_vmid_t temp_vmid;
-
 	if (!qtee_shmbridge_enabled)
 		return 0;
 
@@ -323,8 +319,8 @@ int32_t qtee_shmbridge_register(
 	mutex_lock(&bridge_list_head.lock);
 	ret = qtee_shmbridge_query_locked(paddr);
 	if (ret) {
-		pr_debug("%s: found 0%x already exist with shmbridge\n",
-			__func__, paddr);
+		pr_debug("%s: found %pa already exist with shmbridge\n",
+			__func__, &paddr);
 		goto bridge_exist;
 	}
 
@@ -336,13 +332,9 @@ int32_t qtee_shmbridge_register(
 		 * owner bit to be set.
 		 */
 
-		if (ns_vmid_num == 1) {
-			if (!gh_rm_get_this_vmid(&temp_vmid) &&
-				(temp_vmid == ns_vmid_list[0])) {
-
-				ns_vmid_num = 0;
-			}
-		}
+		/* Without Gunyah this is always HLOS, the primary VM */
+		if (ns_vmid_num == 1 && ns_vmid_list[0] == VMID_HLOS)
+			ns_vmid_num = 0;
 	}
 
 	for (i = 0; i < ns_vmid_num; i++) {
@@ -363,7 +355,7 @@ int32_t qtee_shmbridge_register(
 		__func__, pfn_and_ns_perm_flags, ipfn_and_s_perm_flags,
 		size_and_flags, ns_vmids);
 
-	ret = qcom_scm_create_shm_bridge(pfn_and_ns_perm_flags,
+	ret = qcom_scm_shm_bridge_create(pfn_and_ns_perm_flags,
 			ipfn_and_s_perm_flags, size_and_flags, ns_vmids,
 			handle);
 
@@ -423,7 +415,7 @@ int32_t qtee_shmbridge_allocate_shm(size_t size, struct qtee_shm *shm)
 	}
 
 	if (size > default_bridge.size) {
-		pr_err("requestd size %zu is larger than bridge size %d\n",
+		pr_err("requestd size %zu is larger than bridge size %zu\n",
 			size, default_bridge.size);
 		ret = -EINVAL;
 		goto exit;
@@ -492,7 +484,6 @@ EXPORT_SYMBOL(qtee_shmbridge_inv_shm_buf);
 static int qtee_shmbridge_register_v2(void)
 {
 	int ret = 0;
-	int mem_protection_enabled = 0;
 	uint32_t ns_vm_ids_hlos[] = {VMID_HLOS};
 	uint32_t ns_vm_ids_hyp[] = {};
 	uint32_t ns_vm_perms[] = {VM_PERM_R|VM_PERM_W};
@@ -525,10 +516,6 @@ static int qtee_shmbridge_register_v2(void)
 		pr_err("Failed to register default bridge, ret=%d\n", ret);
 		goto out;
 	}
-	mem_protection_enabled = scm_mem_protection_init_do();
-	pr_debug("MEM protection %s, %d\n",
-		(!mem_protection_enabled ? "Enabled" : "Not enabled"),
-		mem_protection_enabled);
 out:
 	return ret;
 }
@@ -558,7 +545,7 @@ static int qtee_shmbridge_init(struct platform_device *pdev)
 	else
 		default_bridge.size = custom_bridge_size * MIN_BRIDGE_SIZE;
 
-	pr_debug("qtee shmbridge registered default bridge with size %d bytes\n",
+	pr_debug("qtee shmbridge registered default bridge with size %zu bytes\n",
 		default_bridge.size);
 
 	default_bridge.vaddr = (void *)__get_free_pages(GFP_KERNEL|__GFP_COMP,
@@ -637,7 +624,7 @@ static int qtee_shmbridge_probe(struct platform_device *pdev)
 	return qtee_shmbridge_init(pdev);
 }
 
-static int qtee_shmbridge_remove(struct platform_device *pdev)
+static void qtee_shmbridge_remove(struct platform_device *pdev)
 {
 	int ret = 0;
 
@@ -653,7 +640,6 @@ static int qtee_shmbridge_remove(struct platform_device *pdev)
 			DMA_TO_DEVICE);
 	free_pages((long)default_bridge.vaddr, get_order(default_bridge.size));
 	default_bridge.vaddr = NULL;
-	return 0;
 }
 
 #ifdef CONFIG_PM
@@ -724,12 +710,12 @@ static struct platform_driver qtee_shmbridge_driver = {
 	},
 };
 
-int __init qtee_shmbridge_driver_init(void)
+/* Before QSEECOM, which allocates from the default bridge when it probes */
+static int __init qtee_shmbridge_driver_init(void)
 {
 	return platform_driver_register(&qtee_shmbridge_driver);
 }
+subsys_initcall(qtee_shmbridge_driver_init);
 
-void __exit qtee_shmbridge_driver_exit(void)
-{
-	platform_driver_unregister(&qtee_shmbridge_driver);
-}
+MODULE_DESCRIPTION("Qualcomm TEE shared memory bridge");
+MODULE_LICENSE("GPL");
