@@ -21,7 +21,6 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/types.h>
-#include <linux/version.h>
 #include <linux/io.h>
 #include "msm_vidc.h"
 #include "msm_vidc_common.h"
@@ -29,11 +28,9 @@
 #include "msm_vidc_internal.h"
 #include "msm_vidc_res_parse.h"
 #include "msm_vidc_resources.h"
-#include "venus_boot.h"
 #include "vidc_hfi_api.h"
 #include "msm_v4l2_private.h"
 #include "msm_vidc_clocks.h"
-#include <soc/qcom/boot_stats.h>
 
 #define BASE_DEVICE_NUMBER 32
 
@@ -64,8 +61,7 @@ static int msm_v4l2_open(struct file *filp)
 		core->id, vid_dev->type);
 		return -ENOMEM;
 	}
-	clear_bit(V4L2_FL_USES_V4L2_FH, &vdev->flags);
-	filp->private_data = &(vidc_inst->event_handler);
+	v4l2_fh_add(&vidc_inst->event_handler, filp);
 	trace_msm_v4l2_vidc_open_end("msm v4l2_open end");
 	return 0;
 }
@@ -77,9 +73,10 @@ static int msm_v4l2_close(struct file *filp)
 
 	trace_msm_v4l2_vidc_close_start("msm v4l2_close start");
 	vidc_inst = get_vidc_inst(filp, NULL);
+	if (vidc_inst)
+		v4l2_fh_del(&vidc_inst->event_handler, filp);
 
 	rc = msm_vidc_close(vidc_inst);
-	filp->private_data = NULL;
 	trace_msm_v4l2_vidc_close_end("msm v4l2_close end");
 	return rc;
 }
@@ -264,8 +261,8 @@ static long msm_v4l2_default(struct file *file, void *fh,
 
 static const struct v4l2_ioctl_ops msm_v4l2_ioctl_ops = {
 	.vidioc_querycap = msm_v4l2_querycap,
-	.vidioc_enum_fmt_vid_cap_mplane = msm_v4l2_enum_fmt,
-	.vidioc_enum_fmt_vid_out_mplane = msm_v4l2_enum_fmt,
+	.vidioc_enum_fmt_vid_cap = msm_v4l2_enum_fmt,
+	.vidioc_enum_fmt_vid_out = msm_v4l2_enum_fmt,
 	.vidioc_s_fmt_vid_cap_mplane = msm_v4l2_s_fmt,
 	.vidioc_s_fmt_vid_out_mplane = msm_v4l2_s_fmt,
 	.vidioc_g_fmt_vid_cap_mplane = msm_v4l2_g_fmt,
@@ -275,9 +272,6 @@ static const struct v4l2_ioctl_ops msm_v4l2_ioctl_ops = {
 	.vidioc_dqbuf = msm_v4l2_dqbuf,
 	.vidioc_streamon = msm_v4l2_streamon,
 	.vidioc_streamoff = msm_v4l2_streamoff,
-	.vidioc_s_ctrl = msm_v4l2_s_ctrl,
-	.vidioc_g_ctrl = msm_v4l2_g_ctrl,
-	.vidioc_queryctrl = msm_v4l2_queryctrl,
 	.vidioc_s_ext_ctrls = msm_v4l2_s_ext_ctrl,
 	.vidioc_g_ext_ctrls = msm_v4l2_g_ext_ctrl,
 	.vidioc_subscribe_event = msm_v4l2_subscribe_event,
@@ -286,15 +280,49 @@ static const struct v4l2_ioctl_ops msm_v4l2_ioctl_ops = {
 	.vidioc_encoder_cmd = msm_v4l2_encoder_cmd,
 	.vidioc_s_parm = msm_v4l2_s_parm,
 	.vidioc_g_parm = msm_v4l2_g_parm,
-	.vidioc_g_crop = msm_v4l2_g_crop,
 	.vidioc_enum_framesizes = msm_v4l2_enum_framesizes,
 	.vidioc_default = msm_v4l2_default,
 };
 
-static const struct v4l2_ioctl_ops msm_v4l2_enc_ioctl_ops = {
-};
+/*
+ * The V4L2 core dropped the driver hooks for these ioctls in favour of
+ * control handlers and selections, but userspace relies on the msm_vidc
+ * semantics of each, so route them to the driver directly.
+ */
+static long msm_v4l2_legacy_ioctl(struct file *file, unsigned int cmd,
+				  void *arg)
+{
+	switch (cmd) {
+	case VIDIOC_S_CTRL:
+		return msm_v4l2_s_ctrl(file, NULL, arg);
+	case VIDIOC_G_CTRL:
+		return msm_v4l2_g_ctrl(file, NULL, arg);
+	case VIDIOC_QUERYCTRL:
+		return msm_v4l2_queryctrl(file, NULL, arg);
+	case VIDIOC_G_CROP:
+		return msm_v4l2_g_crop(file, NULL, arg);
+	}
 
-static unsigned int msm_v4l2_poll(struct file *filp,
+	return -ENOTTY;
+}
+
+static long msm_v4l2_ioctl(struct file *file, unsigned int cmd,
+			   unsigned long arg)
+{
+	switch (cmd) {
+	case VIDIOC_S_CTRL:
+	case VIDIOC_G_CTRL:
+	case VIDIOC_QUERYCTRL:
+	case VIDIOC_G_CROP:
+		if (!get_vidc_inst(file, NULL))
+			return -EINVAL;
+		return video_usercopy(file, cmd, arg, msm_v4l2_legacy_ioctl);
+	}
+
+	return video_ioctl2(file, cmd, arg);
+}
+
+static __poll_t msm_v4l2_poll(struct file *filp,
 	struct poll_table_struct *pt)
 {
 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(filp, NULL);
@@ -306,7 +334,7 @@ static const struct v4l2_file_operations msm_v4l2_vidc_fops = {
 	.owner = THIS_MODULE,
 	.open = msm_v4l2_open,
 	.release = msm_v4l2_close,
-	.unlocked_ioctl = video_ioctl2,
+	.unlocked_ioctl = msm_v4l2_ioctl,
 #ifdef CONFIG_COMPAT
 	.compat_ioctl32 = msm_v4l2_private,
 #endif
@@ -333,7 +361,8 @@ static int read_platform_resources(struct msm_vidc_core *core,
 	if (pdev->dev.of_node) {
 		/* Target supports DT, parse from it */
 		rc = read_platform_resources_from_drv_data(core);
-		rc = read_platform_resources_from_dt(&core->resources);
+		if (!rc)
+			rc = read_platform_resources_from_dt(&core->resources);
 	} else {
 		dprintk(VIDC_ERR, "pdev node is NULL\n");
 		rc = -EINVAL;
@@ -493,10 +522,7 @@ static struct attribute_group msm_vidc_core_attr_group = {
 };
 
 static const struct of_device_id msm_vidc_dt_match[] = {
-	{.compatible = "qcom,msm-vidc"},
-	{.compatible = "qcom,msm-vidc,context-bank"},
-	{.compatible = "qcom,msm-vidc,bus"},
-	{.compatible = "qcom,msm-vidc,mem-cdsp"},
+	{ .compatible = "qcom,qcs615-venus" },
 	{}
 };
 static int msm_vidc_register_video_device(enum session_type sess_type,
@@ -509,10 +535,13 @@ static int msm_vidc_register_video_device(enum session_type sess_type,
 	core->vdev[sess_type].vdev.fops = &msm_v4l2_vidc_fops;
 	core->vdev[sess_type].vdev.ioctl_ops = &msm_v4l2_ioctl_ops;
 	core->vdev[sess_type].vdev.vfl_dir = VFL_DIR_M2M;
+	core->vdev[sess_type].vdev.device_caps =
+		V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE |
+		V4L2_CAP_STREAMING;
 	core->vdev[sess_type].type = sess_type;
 	core->vdev[sess_type].vdev.v4l2_dev = &core->v4l2_dev;
 	rc = video_register_device(&core->vdev[sess_type].vdev,
-					VFL_TYPE_GRABBER, nr);
+					VFL_TYPE_VIDEO, nr);
 	if (rc) {
 		dprintk(VIDC_ERR, "Failed to register the video device\n");
 		return rc;
@@ -531,10 +560,8 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
 {
 	int rc = 0;
 	struct msm_vidc_core *core;
-	struct device *dev;
+	struct device *dev = &pdev->dev;
 	int nr = BASE_DEVICE_NUMBER;
-
-	place_marker("M - DRIVER Video Start");
 
 	if (!vidc_driver) {
 		dprintk(VIDC_ERR, "Invalid vidc driver\n");
@@ -628,25 +655,8 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
 
 	vidc_driver->sku_version = core->resources.sku_version;
 
-	dprintk(VIDC_DBG, "populating sub devices\n");
-	/*
-	 * Trigger probe for each sub-device i.e. qcom,msm-vidc,context-bank.
-	 * When msm_vidc_probe is called for each sub-device, parse the
-	 * context-bank details and store it in core->resources.context_banks
-	 * list.
-	 */
-	rc = of_platform_populate(pdev->dev.of_node, msm_vidc_dt_match, NULL,
-			&pdev->dev);
-	if (rc) {
-		dprintk(VIDC_ERR, "Failed to trigger probe for sub-devices\n");
-		goto err_fail_sub_device_probe;
-	}
-
-	place_marker("M - DRIVER Video Ready");
 	return rc;
 
-err_fail_sub_device_probe:
-	vidc_hfi_deinitialize(core->hfi_type, core->device);
 err_cores_exceeded:
 	if (core->resources.domain_cvp) {
 		device_remove_file(&core->vdev[MSM_VIDC_CVP].vdev.dev,
@@ -671,64 +681,17 @@ err_core_init:
 	return rc;
 }
 
-static int msm_vidc_probe_mem_cdsp(struct platform_device *pdev)
-{
-	return read_mem_cdsp_resources_from_dt(pdev);
-}
-
-static int msm_vidc_probe_context_bank(struct platform_device *pdev)
-{
-	return read_context_bank_resources_from_dt(pdev);
-}
-
-static int msm_vidc_probe_bus(struct platform_device *pdev)
-{
-	return read_bus_resources_from_dt(pdev);
-}
-
 static int msm_vidc_probe(struct platform_device *pdev)
 {
-	/*
-	 * Sub devices probe will be triggered by of_platform_populate() towards
-	 * the end of the probe function after msm-vidc device probe is
-	 * completed. Return immediately after completing sub-device probe.
-	 */
-	if (of_device_is_compatible(pdev->dev.of_node, "qcom,msm-vidc")) {
-		return msm_vidc_probe_vidc_device(pdev);
-	} else if (of_device_is_compatible(pdev->dev.of_node,
-		"qcom,msm-vidc,bus")) {
-		return msm_vidc_probe_bus(pdev);
-	} else if (of_device_is_compatible(pdev->dev.of_node,
-		"qcom,msm-vidc,context-bank")) {
-		return msm_vidc_probe_context_bank(pdev);
-	} else if (of_device_is_compatible(pdev->dev.of_node,
-		"qcom,msm-vidc,mem-cdsp")) {
-		return msm_vidc_probe_mem_cdsp(pdev);
-	}
-
-	/* How did we end up here? */
-	MSM_VIDC_ERROR(1);
-	return -EINVAL;
+	return msm_vidc_probe_vidc_device(pdev);
 }
 
-static int msm_vidc_remove(struct platform_device *pdev)
+static void msm_vidc_remove(struct platform_device *pdev)
 {
-	int rc = 0;
-	struct msm_vidc_core *core;
+	struct msm_vidc_core *core = dev_get_drvdata(&pdev->dev);
 
-	if (!pdev) {
-		dprintk(VIDC_ERR, "%s invalid input %pK", __func__, pdev);
-		return -EINVAL;
-	}
-
-	core = dev_get_drvdata(&pdev->dev);
-	if (!core) {
-		dprintk(VIDC_ERR, "%s invalid core", __func__);
-		return -EINVAL;
-	}
-
-	if (core->resources.use_non_secure_pil)
-		venus_boot_deinit();
+	if (!core)
+		return;
 
 	vidc_hfi_deinitialize(core->hfi_type, core->device);
 	if (core->resources.domain_cvp) {
@@ -749,7 +712,6 @@ static int msm_vidc_remove(struct platform_device *pdev)
 	dev_set_drvdata(&pdev->dev, NULL);
 	mutex_destroy(&core->lock);
 	kfree(core);
-	return rc;
 }
 
 static int msm_vidc_pm_suspend(struct device *dev)
@@ -763,8 +725,7 @@ static int msm_vidc_pm_suspend(struct device *dev)
 	 * - not the main device. We don't support power management on
 	 *   subdevices (e.g. context banks)
 	 */
-	if (!dev || !dev->driver ||
-		!of_device_is_compatible(dev->of_node, "qcom,msm-vidc"))
+	if (!dev || !dev->driver)
 		return 0;
 
 	core = dev_get_drvdata(dev);
@@ -785,7 +746,6 @@ static int msm_vidc_pm_suspend(struct device *dev)
 
 static int msm_vidc_pm_resume(struct device *dev)
 {
-	update_marker("vidc resumed");
 	dprintk(VIDC_INFO, "%s\n", __func__);
 	return 0;
 }
@@ -854,13 +814,7 @@ static int msm_vidc_pm_freeze(struct device *dev)
 	if (!core)
 		return 0;
 
-	if (of_device_is_compatible(dev->of_node, "qcom,msm-vidc")) {
-		place_marker("vidc hibernation start");
-
-		rc = msm_vidc_freeze_core(core);
-
-		place_marker("vidc hibernation end");
-	}
+	rc = msm_vidc_freeze_core(core);
 
 	dprintk(VIDC_INFO, "%s: done\n", __func__);
 

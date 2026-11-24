@@ -15,9 +15,9 @@
 #define _MSM_VIDC_H_
 
 #include <linux/poll.h>
-#include <linux/videodev2.h>
+#include <media/msm_vidc_v4l2.h>
 #include <linux/types.h>
-#include <linux/msm_ion.h>
+#include <linux/dma-buf.h>
 #include <media/msm_vidc_private.h>
 #include <media/msm_vidc_utils.h>
 
@@ -57,11 +57,12 @@ enum hal_buffer {
 
 struct dma_mapping_info {
 	struct device *dev;
-	struct dma_iommu_mapping *mapping;
 	struct sg_table *table;
 	struct dma_buf_attachment *attach;
 	struct dma_buf *buf;
 	void *cb_info;
+	/* CPU cookie of a driver allocation without a kernel mapping */
+	void *cpu_addr;
 };
 
 struct msm_smem {
@@ -122,7 +123,7 @@ int msm_vidc_streamon(void *instance, enum v4l2_buf_type i);
 int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl);
 int msm_vidc_streamoff(void *instance, enum v4l2_buf_type i);
 int msm_vidc_comm_cmd(void *instance, union msm_v4l2_cmd *cmd);
-int msm_vidc_poll(void *instance, struct file *filp,
+__poll_t msm_vidc_poll(void *instance, struct file *filp,
 		struct poll_table_struct *pt);
 int msm_vidc_subscribe_event(void *instance,
 		const struct v4l2_event_subscription *sub);

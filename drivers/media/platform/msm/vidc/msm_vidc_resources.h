@@ -14,11 +14,11 @@
 #ifndef __MSM_VIDC_RESOURCES_H__
 #define __MSM_VIDC_RESOURCES_H__
 
-#include <linux/devfreq.h>
 #include <linux/platform_device.h>
 #include "msm_vidc.h"
 #include <linux/soc/qcom/llcc-qcom.h>
-#include "soc/qcom/cx_ipeak.h"
+
+struct icc_path;
 
 #define MAX_BUFFER_TYPES 32
 
@@ -61,7 +61,6 @@ struct context_bank_info {
 	bool is_secure;
 	struct addr_range addr_range;
 	struct device *dev;
-	struct dma_iommu_mapping *mapping;
 };
 
 struct buffer_usage_table {
@@ -74,10 +73,12 @@ struct buffer_usage_set {
 	u32 count;
 };
 
+/* The GDSCs are power domains of the core device */
 struct regulator_info {
-	struct regulator *regulator;
+	struct device *pd_dev;
 	bool has_hw_power_collapse;
-	char *name;
+	bool enabled;
+	const char *name;
 };
 
 struct regulator_set {
@@ -99,16 +100,11 @@ struct clock_set {
 };
 
 struct bus_info {
-	char *name;
-	int master;
-	int slave;
+	const char *name;
+	struct icc_path *path;
 	unsigned int range[2];
-	const char *governor;
-	struct device *dev;
-	struct devfreq_dev_profile devfreq_prof;
-	struct devfreq *devfreq;
-	struct msm_bus_client_handle *client;
-	bool is_prfm_gov_used;
+	/* scaled with the AR50 bandwidth model, else fixed at range[1] */
+	bool is_ddr;
 };
 
 struct bus_set {
@@ -154,9 +150,6 @@ struct subcache_set {
 	u32 count;
 };
 
-struct msm_vidc_mem_cdsp {
-	struct device *dev;
-};
 
 struct msm_vidc_platform_resources {
 	phys_addr_t firmware_base;
@@ -207,12 +200,12 @@ struct msm_vidc_platform_resources {
 	struct msm_vidc_codec_data *codec_data;
 	int codec_data_count;
 	struct msm_vidc_csc_coeff *csc_coeff_data;
-	struct msm_vidc_mem_cdsp mem_cdsp;
 	uint32_t vpu_ver;
 	uint32_t fw_cycles;
 	uint32_t fw_vpp_cycles;
 	uint32_t clk_freq_threshold;
-	struct cx_ipeak_client *cx_ipeak_context;
+	u32 cp_nonpixel_start;
+	u32 cp_nonpixel_size;
 	struct msm_vidc_ubwc_config *ubwc_config;
 	uint32_t ubwc_config_length;
 };

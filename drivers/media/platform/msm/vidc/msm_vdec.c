@@ -12,7 +12,6 @@
  */
 
 #include <linux/slab.h>
-#include <soc/qcom/scm.h>
 #include "msm_vidc_internal.h"
 #include "msm_vidc_common.h"
 #include "vidc_hfi_api.h"
@@ -217,7 +216,7 @@ static struct msm_vidc_ctrl msm_vdec_ctrls[] = {
 		.id = V4L2_CID_MPEG_VIDEO_H264_LEVEL,
 		.name = "H264 Level",
 		.type = V4L2_CTRL_TYPE_MENU,
-		.maximum = V4L2_MPEG_VIDEO_H264_LEVEL_6_2,
+		.maximum = V4L2_MPEG_VIDC_H264_LEVEL_6_2,
 		.default_value = V4L2_MPEG_VIDEO_H264_LEVEL_1_0,
 		.menu_skip_mask = (
 		(1 << V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN)
@@ -792,7 +791,7 @@ int msm_vdec_enum_fmt(struct msm_vidc_inst *inst, struct v4l2_fmtdesc *f)
 
 	memset(f->reserved, 0, sizeof(f->reserved));
 	if (fmt) {
-		strlcpy(f->description, fmt->description,
+		strscpy(f->description, fmt->description,
 				sizeof(f->description));
 		f->pixelformat = fmt->fourcc;
 	} else {
@@ -1389,7 +1388,8 @@ int msm_vdec_s_ext_ctrl(struct msm_vidc_inst *inst,
 
 	hdev = inst->core->device;
 
-	v4l2_try_ext_ctrls(&inst->ctrl_handler, ctrl);
+	v4l2_try_ext_ctrls(&inst->ctrl_handler,
+		&inst->core->vdev[inst->session_type].vdev, NULL, ctrl);
 
 	ext_control = ctrl->controls;
 

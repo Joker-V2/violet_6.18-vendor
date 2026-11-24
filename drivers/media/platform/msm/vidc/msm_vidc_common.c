@@ -16,7 +16,6 @@
 #include <linux/slab.h>
 #include <linux/kernel.h>
 #include <linux/bitops.h>
-#include <soc/qcom/subsystem_restart.h>
 #include <asm/div64.h>
 #include "msm_vidc_common.h"
 #include "vidc_hfi_api.h"
@@ -168,9 +167,9 @@ int msm_comm_hal_to_v4l2(int id, int value)
 		case HAL_H264_LEVEL_6:
 			return V4L2_MPEG_VIDEO_H264_LEVEL_6_0;
 		case HAL_H264_LEVEL_61:
-			return V4L2_MPEG_VIDEO_H264_LEVEL_6_1;
+			return V4L2_MPEG_VIDC_H264_LEVEL_6_1;
 		case HAL_H264_LEVEL_62:
-			return V4L2_MPEG_VIDEO_H264_LEVEL_6_2;
+			return V4L2_MPEG_VIDC_H264_LEVEL_6_2;
 		default:
 			goto unknown_value;
 		}
@@ -400,9 +399,9 @@ int msm_comm_v4l2_to_hal(int id, int value)
 			return HAL_H264_LEVEL_52;
 		case V4L2_MPEG_VIDEO_H264_LEVEL_6_0:
 			return HAL_H264_LEVEL_6;
-		case V4L2_MPEG_VIDEO_H264_LEVEL_6_1:
+		case V4L2_MPEG_VIDC_H264_LEVEL_6_1:
 			return HAL_H264_LEVEL_61;
-		case V4L2_MPEG_VIDEO_H264_LEVEL_6_2:
+		case V4L2_MPEG_VIDC_H264_LEVEL_6_2:
 			return HAL_H264_LEVEL_62;
 		case V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN:
 			return HAL_H264_LEVEL_UNKNOWN;
@@ -2217,7 +2216,6 @@ static void handle_sys_error(enum hal_command_response cmd, void *data)
 	struct msm_vidc_inst *inst = NULL;
 	int rc = 0;
 
-	subsystem_crashed("venus");
 	if (!response) {
 		dprintk(VIDC_ERR,
 			"Failed to get valid response for sys error\n");
@@ -4000,46 +3998,56 @@ int msm_comm_try_state(struct msm_vidc_inst *inst, int state)
 		rc = msm_comm_init_core(inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_CORE_INIT_DONE:
 		rc = msm_comm_init_core_done(inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_OPEN:
 		rc = msm_comm_session_init(flipped_state, inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_OPEN_DONE:
 		rc = msm_comm_session_init_done(flipped_state, inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_LOAD_RESOURCES:
 		rc = msm_vidc_load_resources(flipped_state, inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_LOAD_RESOURCES_DONE:
 	case MSM_VIDC_START:
 		rc = msm_vidc_start(flipped_state, inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_START_DONE:
 		rc = wait_for_state(inst, flipped_state, MSM_VIDC_START_DONE,
 				HAL_SESSION_START_DONE);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_STOP:
 		rc = msm_vidc_stop(flipped_state, inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_STOP_DONE:
 		rc = wait_for_state(inst, flipped_state, MSM_VIDC_STOP_DONE,
 				HAL_SESSION_STOP_DONE);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
 		dprintk(VIDC_DBG, "Moving to Stop Done state\n");
+		fallthrough;
 	case MSM_VIDC_RELEASE_RESOURCES:
 		rc = msm_vidc_release_res(flipped_state, inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_RELEASE_RESOURCES_DONE:
 		rc = wait_for_state(inst, flipped_state,
 			MSM_VIDC_RELEASE_RESOURCES_DONE,
@@ -4048,22 +4056,26 @@ int msm_comm_try_state(struct msm_vidc_inst *inst, int state)
 			break;
 		dprintk(VIDC_DBG,
 				"Moving to release resources done state\n");
+		fallthrough;
 	case MSM_VIDC_CLOSE:
 		rc = msm_comm_session_close(flipped_state, inst);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	case MSM_VIDC_CLOSE_DONE:
 		rc = wait_for_state(inst, flipped_state, MSM_VIDC_CLOSE_DONE,
 				HAL_SESSION_END_DONE);
 		if (rc || state <= get_flipped_state(inst->state, state))
 			break;
 		msm_comm_session_clean(inst);
+		fallthrough;
 	case MSM_VIDC_CORE_UNINIT:
 	case MSM_VIDC_CORE_INVALID:
 		dprintk(VIDC_DBG, "Sending core uninit\n");
 		rc = msm_vidc_deinit_core(inst);
 		if (rc || state == get_flipped_state(inst->state, state))
 			break;
+		fallthrough;
 	default:
 		dprintk(VIDC_ERR, "State not recognized\n");
 		rc = -EINVAL;
@@ -7177,6 +7189,7 @@ int msm_comm_set_color_format_constraints(struct msm_vidc_inst *inst,
 		enum hal_buffer buffer_type,
 		struct msm_vidc_format_constraint *pix_constraint)
 {
+	struct hal_uncompressed_plane_constraints *pfmt;
 	struct hal_uncompressed_plane_actual_constraints_info
 		*pconstraint = NULL;
 	u32 num_planes = 2;
@@ -7203,28 +7216,30 @@ int msm_comm_set_color_format_constraints(struct msm_vidc_inst *inst,
 		goto exit;
 	}
 
+	pfmt = pconstraint->rg_plane_format;
+
 	pconstraint->buffer_type = buffer_type;
 	pconstraint->num_planes = pix_constraint->num_planes;
 	//set Y plan constraints
 	dprintk(VIDC_INFO, "Set Y plan constraints.\n");
-	pconstraint->rg_plane_format[0].stride_multiples =
+	pfmt[0].stride_multiples =
 			pix_constraint->y_stride_multiples;
-	pconstraint->rg_plane_format[0].max_stride =
+	pfmt[0].max_stride =
 			pix_constraint->y_max_stride;
-	pconstraint->rg_plane_format[0].min_plane_buffer_height_multiple =
+	pfmt[0].min_plane_buffer_height_multiple =
 			pix_constraint->y_min_plane_buffer_height_multiple;
-	pconstraint->rg_plane_format[0].buffer_alignment =
+	pfmt[0].buffer_alignment =
 			pix_constraint->y_buffer_alignment;
 
 	//set UV plan constraints
 	dprintk(VIDC_INFO, "Set UV plan constraints.\n");
-	pconstraint->rg_plane_format[1].stride_multiples =
+	pfmt[1].stride_multiples =
 			pix_constraint->uv_stride_multiples;
-	pconstraint->rg_plane_format[1].max_stride =
+	pfmt[1].max_stride =
 			pix_constraint->uv_max_stride;
-	pconstraint->rg_plane_format[1].min_plane_buffer_height_multiple =
+	pfmt[1].min_plane_buffer_height_multiple =
 			pix_constraint->uv_min_plane_buffer_height_multiple;
-	pconstraint->rg_plane_format[1].buffer_alignment =
+	pfmt[1].buffer_alignment =
 			pix_constraint->uv_buffer_alignment;
 
 	rc = call_hfi_op(hdev,

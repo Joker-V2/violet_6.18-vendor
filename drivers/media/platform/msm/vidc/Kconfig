@@ -1,10 +1,15 @@
-#
-# VIDEO CORE
-#
+# SPDX-License-Identifier: GPL-2.0-only
 
-menuconfig MSM_VIDC_V4L2
+config MSM_VIDC_V4L2
 	tristate "Qualcomm Technologies, Inc. MSM V4L2 based video driver"
-		depends on ARCH_QCOM && VIDEO_V4L2
-		select VIDEOBUF2_CORE
-
-source "drivers/media/platform/msm/vidc/governors/Kconfig"
+	depends on ARCH_QCOM && VIDEO_DEV && OF
+	depends on INTERCONNECT && PM_GENERIC_DOMAINS && PM_OPP
+	depends on !VIDEO_QCOM_VENUS
+	select QCOM_MDT_LOADER
+	select QCOM_SCM
+	select VIDEOBUF2_CORE
+	select VIDEOBUF2_V4L2
+	help
+	  Downstream V4L2 video codec driver for the Venus AR50 core found
+	  on SM6150 and similar SoCs. It exposes the video decoder and
+	  encoder nodes used by the Qualcomm Codec2 HAL.
