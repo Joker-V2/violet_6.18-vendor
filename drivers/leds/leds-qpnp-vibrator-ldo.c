@@ -19,7 +19,8 @@
 #include <linux/leds.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
-#include <linux/of_device.h>
+#include <linux/of.h>
+#include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/workqueue.h>
 
@@ -252,7 +253,7 @@ static ssize_t qpnp_vib_show_state(struct device *dev,
 	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
 						cdev);
 
-	return snprintf(buf, PAGE_SIZE, "%d\n", chip->vib_enabled);
+	return sysfs_emit(buf, "%d\n", chip->vib_enabled);
 }
 
 static ssize_t qpnp_vib_store_state(struct device *dev,
@@ -276,7 +277,7 @@ static ssize_t qpnp_vib_show_duration(struct device *dev,
 		time_ms = ktime_to_ms(time_rem);
 	}
 
-	return snprintf(buf, PAGE_SIZE, "%lld\n", time_ms);
+	return sysfs_emit(buf, "%lld\n", time_ms);
 }
 
 static ssize_t qpnp_vib_store_duration(struct device *dev,
@@ -313,7 +314,7 @@ static ssize_t qpnp_vib_show_activate(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	/* For now nothing to show */
-	return snprintf(buf, PAGE_SIZE, "%d\n", 0);
+	return sysfs_emit(buf, "%d\n", 0);
 }
 
 static ssize_t qpnp_vib_store_activate(struct device *dev,
@@ -349,7 +350,7 @@ static ssize_t qpnp_vib_show_vmax(struct device *dev,
 	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
 						cdev);
 
-	return snprintf(buf, PAGE_SIZE, "%d\n", chip->vmax_uV / 1000);
+	return sysfs_emit(buf, "%d\n", chip->vmax_uV / 1000);
 }
 
 static ssize_t qpnp_vib_store_vmax(struct device *dev,
@@ -383,6 +384,15 @@ static struct device_attribute qpnp_vib_attrs[] = {
 	__ATTR(vmax_mv, 0664, qpnp_vib_show_vmax, qpnp_vib_store_vmax),
 };
 
+static struct attribute *vib_attrs[] = {
+	&qpnp_vib_attrs[0].attr,
+	&qpnp_vib_attrs[1].attr,
+	&qpnp_vib_attrs[2].attr,
+	&qpnp_vib_attrs[3].attr,
+	NULL
+};
+ATTRIBUTE_GROUPS(vib);
+
 static int qpnp_vib_parse_dt(struct device *dev, struct vib_ldo_chip *chip)
 {
 	int ret;
@@ -398,8 +408,7 @@ static int qpnp_vib_parse_dt(struct device *dev, struct vib_ldo_chip *chip)
 	chip->disable_overdrive = of_property_read_bool(dev->of_node,
 					"qcom,disable-overdrive");
 
-	if (of_find_property(dev->of_node, "qcom,vib-overdrive-volt-uv",
-			     NULL)) {
+	if (of_property_present(dev->of_node, "qcom,vib-overdrive-volt-uv")) {
 		ret = of_property_read_u32(dev->of_node,
 					   "qcom,vib-overdrive-volt-uv",
 					   &chip->overdrive_volt_uV);
@@ -434,26 +443,28 @@ static int qpnp_vibrator_ldo_suspend(struct device *dev)
 {
 	struct vib_ldo_chip *chip = dev_get_drvdata(dev);
 
-	mutex_lock(&chip->lock);
+	/* overdrive_work takes chip->lock itself */
 	if (!chip->disable_overdrive) {
 		hrtimer_cancel(&chip->overdrive_timer);
 		cancel_work_sync(&chip->overdrive_work);
 	}
 	hrtimer_cancel(&chip->stop_timer);
 	cancel_work_sync(&chip->vib_work);
+
+	mutex_lock(&chip->lock);
 	qpnp_vib_ldo_enable(chip, false);
 	mutex_unlock(&chip->lock);
 
 	return 0;
 }
-static SIMPLE_DEV_PM_OPS(qpnp_vibrator_ldo_pm_ops, qpnp_vibrator_ldo_suspend,
-			NULL);
+static DEFINE_SIMPLE_DEV_PM_OPS(qpnp_vibrator_ldo_pm_ops,
+				qpnp_vibrator_ldo_suspend, NULL);
 
 static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 {
 	struct device_node *of_node = pdev->dev.of_node;
 	struct vib_ldo_chip *chip;
-	int i, ret;
+	int ret;
 	u32 base;
 
 	ret = of_property_read_u32(of_node, "reg", &base);
@@ -484,30 +495,21 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 	INIT_WORK(&chip->vib_work, qpnp_vib_work);
 	INIT_WORK(&chip->overdrive_work, qpnp_vib_overdrive_work);
 
-	hrtimer_init(&chip->stop_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	chip->stop_timer.function = vib_stop_timer;
-	hrtimer_init(&chip->overdrive_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	chip->overdrive_timer.function = vib_overdrive_timer;
+	hrtimer_setup(&chip->stop_timer, vib_stop_timer, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
+	hrtimer_setup(&chip->overdrive_timer, vib_overdrive_timer,
+		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	dev_set_drvdata(&pdev->dev, chip);
 
 	chip->cdev.name = "vibrator";
 	chip->cdev.brightness_get = qpnp_vib_brightness_get;
 	chip->cdev.brightness_set = qpnp_vib_brightness_set;
 	chip->cdev.max_brightness = 100;
+	chip->cdev.groups = vib_groups;
 	ret = devm_led_classdev_register(&pdev->dev, &chip->cdev);
 	if (ret < 0) {
 		pr_err("Error in registering led class device, ret=%d\n", ret);
 		goto fail;
-	}
-
-	for (i = 0; i < ARRAY_SIZE(qpnp_vib_attrs); i++) {
-		ret = sysfs_create_file(&chip->cdev.dev->kobj,
-				&qpnp_vib_attrs[i].attr);
-		if (ret < 0) {
-			dev_err(&pdev->dev, "Error in creating sysfs file, ret=%d\n",
-				ret);
-			goto sysfs_fail;
-		}
 	}
 
 	pr_info("Vibrator LDO successfully registered: uV = %d, overdrive = %s\n",
@@ -515,17 +517,13 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 		chip->disable_overdrive ? "disabled" : "enabled");
 	return 0;
 
-sysfs_fail:
-	for (--i; i >= 0; i--)
-		sysfs_remove_file(&chip->cdev.dev->kobj,
-				&qpnp_vib_attrs[i].attr);
 fail:
 	mutex_destroy(&chip->lock);
 	dev_set_drvdata(&pdev->dev, NULL);
 	return ret;
 }
 
-static int qpnp_vibrator_ldo_remove(struct platform_device *pdev)
+static void qpnp_vibrator_ldo_remove(struct platform_device *pdev)
 {
 	struct vib_ldo_chip *chip = dev_get_drvdata(&pdev->dev);
 
@@ -537,8 +535,6 @@ static int qpnp_vibrator_ldo_remove(struct platform_device *pdev)
 	cancel_work_sync(&chip->vib_work);
 	mutex_destroy(&chip->lock);
 	dev_set_drvdata(&pdev->dev, NULL);
-
-	return 0;
 }
 
 static const struct of_device_id vibrator_ldo_match_table[] = {
@@ -551,7 +547,7 @@ static struct platform_driver qpnp_vibrator_ldo_driver = {
 	.driver	= {
 		.name		= "qcom,qpnp-vibrator-ldo",
 		.of_match_table	= vibrator_ldo_match_table,
-		.pm		= &qpnp_vibrator_ldo_pm_ops,
+		.pm		= pm_sleep_ptr(&qpnp_vibrator_ldo_pm_ops),
 	},
 	.probe	= qpnp_vibrator_ldo_probe,
 	.remove	= qpnp_vibrator_ldo_remove,
