@@ -1,0 +1,2 @@
+Headers of the Qualcomm vendor kernel that audio-kernel includes and the
+ACK kernel lacks. Each one covers only what audio-kernel uses on violet.

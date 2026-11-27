@@ -2419,7 +2419,7 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 
 		if (p_data.data_size != expected_size) {
 			dev_err(rtd->dev,
-				"%s: %s: Invalid size %d, expected_size %d\n",
+				"%s: %s: Invalid size %d, expected_size %zu\n",
 				__func__, "SET_MODULE_PARAMS(_V2)_32",
 				p_data.data_size, expected_size);
 			err = -EINVAL;

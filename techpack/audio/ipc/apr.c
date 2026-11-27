@@ -33,7 +33,6 @@
 #include <ipc/apr_tal.h>
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/qcom_rproc.h>
-#include <trace/events/rproc_qcom.h>
 
 
 #define APR_PKT_IPC_LOG_PAGE_CNT 2

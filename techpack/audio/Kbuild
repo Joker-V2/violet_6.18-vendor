@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Audio modules for sm6150 (violet): ADSP (Q6/APR), Bolero RX/TX/VA
+# macros, WCD937x on SoundWire and the sm6150 machine driver.
+# Build with: make -C <kernel> M=techpack/audio modules
+
+AUDIO_ROOT := $(src)
+# Vendor kernel headers the ACK kernel does not have, see compat/README
+ccflags-y += -I$(AUDIO_ROOT)/compat
+# Cross-module helpers are declared in headers the definitions skip
+ccflags-y += -Wno-missing-prototypes
+ccflags-y += -I$(AUDIO_ROOT)/include -I$(AUDIO_ROOT)/include/uapi -I$(AUDIO_ROOT)/include/uapi/audio \
+	-I$(AUDIO_ROOT)/config -I$(AUDIO_ROOT)/asoc -I$(AUDIO_ROOT)/asoc/codecs -I$(AUDIO_ROOT)/dsp \
+	-I$(AUDIO_ROOT)/ipc -I$(AUDIO_ROOT)/soc -I$(AUDIO_ROOT)/dsp/codecs
+ccflags-y += -DCONFIG_DIGITAL_CDC_RSC_MGR=1
+ccflags-y += -DCONFIG_MSM_CDC_PINCTRL=1
+ccflags-y += -DCONFIG_MSM_QDSP6V2_CODECS=1
+ccflags-y += -DCONFIG_MSM_QDSP6_APRV2_RPMSG=1
+ccflags-y += -DCONFIG_MSM_QDSP6_NOTIFIER=1
+ccflags-y += -DCONFIG_MSM_QDSP6_PDR=1
+ccflags-y += -DCONFIG_MSM_QDSP6_SSR=1
+ccflags-y += -DCONFIG_PINCTRL_LPI=1
+ccflags-y += -DCONFIG_QTI_PP=1
+ccflags-y += -DCONFIG_RX_MACRO=1
+ccflags-y += -DCONFIG_SND_EVENT=1
+ccflags-y += -DCONFIG_SND_SOC_BOLERO=1
+ccflags-y += -DCONFIG_SND_SOC_MSM_QDSP6V2_INTF=1
+ccflags-y += -DCONFIG_SND_SOC_MSM_STUB=1
+ccflags-y += -DCONFIG_SND_SOC_QDSP6V2=1
+ccflags-y += -DCONFIG_SND_SOC_SM6150=1
+ccflags-y += -DCONFIG_SND_SOC_WCD937X=1
+ccflags-y += -DCONFIG_SND_SOC_WCD937X_SLAVE=1
+ccflags-y += -DCONFIG_SND_SOC_WCD9XXX_V2=1
+ccflags-y += -DCONFIG_SND_SOC_WCD_IRQ=1
+ccflags-y += -DCONFIG_SND_SOC_WCD_MBHC=1
+ccflags-y += -DCONFIG_SND_SOC_WCD_MBHC_ADC=1
+ccflags-y += -DCONFIG_SOUNDWIRE=1
+ccflags-y += -DCONFIG_SOUNDWIRE_MSTR_CTRL=1
+ccflags-y += -DCONFIG_TX_MACRO=1
+ccflags-y += -DCONFIG_VA_MACRO=1
+ccflags-y += -DCONFIG_WCD9XXX_CODEC_CORE_V2=1
+
+obj-m += apr_dlkm.o
+apr_dlkm-y := ipc/apr.o \
+	ipc/apr_v2.o \
+	ipc/apr_tal_rpmsg.o
+
+obj-m += q6_notifier_dlkm.o
+q6_notifier_dlkm-y := dsp/audio_notifier.o \
+	dsp/audio_ssr.o
+
+obj-m += q6_pdr_dlkm.o
+q6_pdr_dlkm-y := dsp/audio_pdr.o
+
+obj-m += q6_dlkm.o
+q6_dlkm-y := dsp/msm-audio-event-notify.o \
+	dsp/q6_init.o \
+	dsp/audio_calibration.o \
+	dsp/audio_cal_utils.o \
+	dsp/q6adm.o \
+	dsp/q6afe.o \
+	dsp/q6asm.o \
+	dsp/q6audio-v2.o \
+	dsp/q6voice.o \
+	dsp/q6core.o \
+	dsp/q6common.o \
+	dsp/rtac.o \
+	dsp/q6lsm.o \
+	dsp/adsp_err.o \
+	dsp/msm_audio_ion.o \
+	dsp/digital-cdc-rsc-mgr.o
+
+obj-m += snd_event_dlkm.o
+snd_event_dlkm-y := soc/snd_event.o
+
+obj-m += pinctrl_lpi_dlkm.o
+pinctrl_lpi_dlkm-y := soc/pinctrl-lpi.o
+
+obj-m += swr_dlkm.o
+swr_dlkm-y := soc/regmap-swr.o \
+	soc/soundwire.o
+
+obj-m += swr_ctrl_dlkm.o
+swr_ctrl_dlkm-y := soc/swr-mstr-ctrl.o
+
+obj-m += platform_dlkm.o
+platform_dlkm-y := asoc/msm-audio-effects-q6-v2.o \
+	asoc/msm-compress-q6-v2.o \
+	asoc/msm-dai-fe.o \
+	asoc/msm-dai-q6-hdmi-v2.o \
+	asoc/msm-dai-q6-v2.o \
+	asoc/msm-dai-stub-v2.o \
+	asoc/msm-lsm-client.o \
+	asoc/msm-pcm-afe-v2.o \
+	asoc/msm-pcm-dtmf-v2.o \
+	asoc/msm-pcm-hostless.o \
+	asoc/msm-pcm-loopback-v2.o \
+	asoc/msm-pcm-q6-v2.o \
+	asoc/msm-pcm-host-voice-v2.o \
+	asoc/msm-pcm-q6-noirq.o \
+	asoc/msm-pcm-routing-v2.o \
+	asoc/msm-pcm-voice-v2.o \
+	asoc/msm-pcm-voip-v2.o \
+	asoc/platform_init.o \
+	asoc/msm-qti-pp-config.o
+
+obj-m += native_dlkm.o
+native_dlkm-y := dsp/codecs/q6audio_v2.o \
+	dsp/codecs/q6audio_v2_aio.o \
+	dsp/codecs/audio_utils_aio.o \
+	dsp/codecs/audio_utils.o \
+	dsp/codecs/audio_native.o \
+	dsp/codecs/aac_in.o \
+	dsp/codecs/amrnb_in.o \
+	dsp/codecs/amrwb_in.o \
+	dsp/codecs/audio_aac.o \
+	dsp/codecs/audio_alac.o \
+	dsp/codecs/audio_amrnb.o \
+	dsp/codecs/audio_amrwb.o \
+	dsp/codecs/audio_amrwbplus.o \
+	dsp/codecs/audio_ape.o \
+	dsp/codecs/audio_evrc.o \
+	dsp/codecs/audio_g711alaw.o \
+	dsp/codecs/audio_g711mlaw.o \
+	dsp/codecs/audio_hwacc_effects.o \
+	dsp/codecs/audio_mp3.o \
+	dsp/codecs/audio_multi_aac.o \
+	dsp/codecs/audio_qcelp.o \
+	dsp/codecs/audio_wma.o \
+	dsp/codecs/audio_wmapro.o \
+	dsp/codecs/evrc_in.o \
+	dsp/codecs/g711alaw_in.o \
+	dsp/codecs/g711mlaw_in.o \
+	dsp/codecs/qcelp_in.o
+
+obj-m += wcd_core_dlkm.o
+wcd_core_dlkm-y := asoc/codecs/wcd9xxx-core-init.o \
+	asoc/codecs/msm-cdc-pinctrl.o \
+	asoc/codecs/msm-cdc-supply.o \
+	asoc/codecs/wcd-irq.o
+
+obj-m += wcd9xxx_dlkm.o
+wcd9xxx_dlkm-y := asoc/codecs/wcdcal-hwdep.o \
+	asoc/codecs/wcd9xxx-soc-init.o \
+	asoc/codecs/audio-ext-clk-up.o \
+	asoc/codecs/wcd-clsh.o
+
+obj-m += mbhc_dlkm.o
+mbhc_dlkm-y := asoc/codecs/wcd-mbhc-v2.o \
+	asoc/codecs/wcd-mbhc-adc.o
+
+obj-m += stub_dlkm.o
+stub_dlkm-y := asoc/codecs/msm_stub.o
+
+obj-m += bolero_cdc_dlkm.o
+bolero_cdc_dlkm-y := asoc/codecs/bolero/bolero-cdc.o \
+	asoc/codecs/bolero/bolero-cdc-utils.o \
+	asoc/codecs/bolero/bolero-cdc-regmap.o \
+	asoc/codecs/bolero/bolero-cdc-tables.o \
+	asoc/codecs/bolero/bolero-clk-rsc.o
+
+obj-m += va_macro_dlkm.o
+va_macro_dlkm-y := asoc/codecs/bolero/va-macro.o
+
+obj-m += tx_macro_dlkm.o
+tx_macro_dlkm-y := asoc/codecs/bolero/tx-macro.o
+
+obj-m += rx_macro_dlkm.o
+rx_macro_dlkm-y := asoc/codecs/bolero/rx-macro.o
+
+obj-m += wcd937x_dlkm.o
+wcd937x_dlkm-y := asoc/codecs/wcd937x/wcd937x.o \
+	asoc/codecs/wcd937x/wcd937x-regmap.o \
+	asoc/codecs/wcd937x/wcd937x-tables.o \
+	asoc/codecs/wcd937x/wcd937x-mbhc.o
+
+obj-m += wcd937x_slave_dlkm.o
+wcd937x_slave_dlkm-y := asoc/codecs/wcd937x/wcd937x_slave.o
+
+obj-m += machine_dlkm.o
+machine_dlkm-y := asoc/sm6150.o
+
