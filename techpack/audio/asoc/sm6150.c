@@ -199,6 +199,8 @@ struct msm_wsa881x_dev_info {
 };
 
 struct msm_asoc_mach_data {
+	const struct snd_soc_dapm_route *board_routes;
+	int num_board_routes;
 	struct snd_info_entry *codec_root;
 	int usbc_en2_gpio; /* used by gpio driver API */
 	struct device_node *mi2s_gpio_p[MI2S_MAX]; /* used by pinctrl API */
@@ -5160,6 +5162,11 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 		pdata->codec_root = entry;
 	}
 	bolero_info_create_codec_entry(pdata->codec_root, component);
+
+	component = snd_soc_rtdcom_lookup(rtd, WCD937X_DRV_NAME);
+	if (component)
+		wcd937x_info_create_codec_entry(pdata->codec_root, component);
+	component = bolero_component;
 	/*
 	 * SM6150 MSM 1.0 doesn't have hardware wake up interrupt line
 	 * from AOSS to APSS. So, it uses SW workaround and listens to
@@ -7571,6 +7578,45 @@ static struct snd_soc_pcm_runtime *msm_get_pcm_runtime(
 	return NULL;
 }
 
+static int msm_snd_card_wcd937x_late_probe(struct snd_soc_card *card)
+{
+	const char *be_dl_name = LPASS_BE_RX_CDC_DMA_RX_0;
+	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
+	struct snd_soc_pcm_runtime *rtd;
+	struct snd_soc_component *component;
+	void *mbhc_calibration;
+	int ret;
+
+	ret = snd_soc_dapm_add_routes(&card->dapm, pdata->board_routes,
+				      pdata->num_board_routes);
+	if (ret)
+		dev_warn(card->dev, "%s: some DT routes failed: %d\n",
+			 __func__, ret);
+
+	rtd = msm_get_pcm_runtime(card, be_dl_name);
+	if (!rtd) {
+		dev_err(card->dev, "%s: no runtime for %s\n",
+			__func__, be_dl_name);
+		return -EINVAL;
+	}
+
+	component = snd_soc_rtdcom_lookup(rtd, WCD937X_DRV_NAME);
+	if (!component)
+		return 0;
+
+	mbhc_calibration = def_wcd_mbhc_cal();
+	if (!mbhc_calibration)
+		return -ENOMEM;
+	wcd_mbhc_cfg.calibration = mbhc_calibration;
+	ret = wcd937x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
+	if (ret) {
+		dev_err(card->dev, "%s: mbhc hs detect failed, err:%d\n",
+			__func__, ret);
+		kfree(mbhc_calibration);
+	}
+	return ret;
+}
+
 static int msm_snd_card_tavil_late_probe(struct snd_soc_card *card)
 {
 	const char *be_dl_name = LPASS_BE_SLIMBUS_0_RX;
@@ -7932,6 +7978,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 	u32 wcn_btfm_intf = 0;
 	const struct of_device_id *match;
 	u32 tasha_codec = 0;
+	u32 wsa_max_devs = 0;
 
 	match = of_match_node(sm6150_asoc_machine_of_match, dev->of_node);
 	if (!match) {
@@ -7966,6 +8013,10 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 			dev_dbg(dev, "%s: No DT match for tasha codec\n",
 				__func__);
 
+		/* Boards without WSA speakers leave the WSA macro out */
+		of_property_read_u32(dev->of_node, "qcom,wsa-max-devs",
+				     &wsa_max_devs);
+
 		if (tavil_codec) {
 			card->late_probe =
 				msm_snd_card_tavil_late_probe;
@@ -7983,11 +8034,15 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 			total_links +=
 				ARRAY_SIZE(msm_tasha_fe_dai_links);
 		} else {
-			memcpy(msm_sm6150_dai_links + total_links,
-				msm_bolero_fe_dai_links,
-				sizeof(msm_bolero_fe_dai_links));
-			total_links +=
-				ARRAY_SIZE(msm_bolero_fe_dai_links);
+			card->late_probe =
+				msm_snd_card_wcd937x_late_probe;
+			if (wsa_max_devs) {
+				memcpy(msm_sm6150_dai_links + total_links,
+					msm_bolero_fe_dai_links,
+					sizeof(msm_bolero_fe_dai_links));
+				total_links +=
+					ARRAY_SIZE(msm_bolero_fe_dai_links);
+			}
 		}
 
 		memcpy(msm_sm6150_dai_links + total_links,
@@ -8013,11 +8068,13 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 					sizeof(msm_tasha_be_dai_links));
 			total_links += ARRAY_SIZE(msm_tasha_be_dai_links);
 		} else {
-			memcpy(msm_sm6150_dai_links + total_links,
-			       msm_wsa_cdc_dma_be_dai_links,
-			       sizeof(msm_wsa_cdc_dma_be_dai_links));
-			total_links +=
-				ARRAY_SIZE(msm_wsa_cdc_dma_be_dai_links);
+			if (wsa_max_devs) {
+				memcpy(msm_sm6150_dai_links + total_links,
+				       msm_wsa_cdc_dma_be_dai_links,
+				       sizeof(msm_wsa_cdc_dma_be_dai_links));
+				total_links +=
+					ARRAY_SIZE(msm_wsa_cdc_dma_be_dai_links);
+			}
 
 			memcpy(msm_sm6150_dai_links + total_links,
 			       msm_rx_tx_cdc_dma_be_dai_links,
@@ -8406,6 +8463,17 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "parse audio routing failed, err:%d\n",
 			ret);
 		goto err;
+	}
+
+	/*
+	 * A route to a part the board lacks fails the whole card, so the
+	 * bolero card adds the DT routes in late_probe and only logs one.
+	 */
+	if (card->late_probe == msm_snd_card_wcd937x_late_probe) {
+		pdata->board_routes = card->of_dapm_routes;
+		pdata->num_board_routes = card->num_of_dapm_routes;
+		card->of_dapm_routes = NULL;
+		card->num_of_dapm_routes = 0;
 	}
 
 	ret = msm_populate_dai_link_component_of_node(card);
