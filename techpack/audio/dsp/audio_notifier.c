@@ -171,7 +171,6 @@ static int audio_notifier_reg_service(int service, int domain)
 	int curr_state = AUDIO_NOTIFIER_SERVICE_DOWN;
 	struct platform_device *pdev = adsp_private;
 	struct adsp_notify_private *priv = NULL;
-	struct rproc *rproc;
 
 	priv = platform_get_drvdata(pdev);
 	if (!priv) {
@@ -179,11 +178,11 @@ static int audio_notifier_reg_service(int service, int domain)
 		return ret;;
 	}
 
-	rproc = priv->rproc_h;
-
 	switch (service) {
 	case AUDIO_NOTIFIER_SSR_SERVICE:
-		handle = audio_ssr_register(rproc->name,
+		/* The remoteproc drivers send SSR events as lpass and mpss */
+		handle = audio_ssr_register(
+			domain == AUDIO_NOTIFIER_MODEM_DOMAIN ? "mpss" : "lpass",
 			service_data[service][domain].hook.nb);
 		break;
 	case AUDIO_NOTIFIER_PDR_SERVICE:
