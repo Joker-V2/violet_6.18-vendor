@@ -510,6 +510,9 @@ int msm_audio_ion_alloc(void **handle, size_t bufsz,
 	if (msm_audio_ion_data.smmu_enabled == true) {
 		pr_debug("%s: system heap is used\n", __func__);
 		heap = dma_heap_find("qcom,system-uncached");
+		/* ACK's system heap has the uncached variant without prefix */
+		if (!heap)
+			heap = dma_heap_find("system-uncached");
 		if (!heap) {
 			pr_err("Unable to find the system-uncached heap\n");
 			kfree(iosys_vmap);
