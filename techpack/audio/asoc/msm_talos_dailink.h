@@ -1059,12 +1059,22 @@ SND_SOC_DAILINK_DEFS(display_port1,
 
 SND_SOC_DAILINK_DEFS(pri_mi2s_rx,
 	DAILINK_COMP_ARRAY(COMP_CPU("msm-dai-q6-mi2s.0")),
+#if IS_ENABLED(CONFIG_SND_SOC_TAS2563)
+	/* violet's TAS2563 speaker amp on I2C bus 3 */
+	DAILINK_COMP_ARRAY(COMP_CODEC("tas2563.3-004c", "tas2563 ASI1")),
+#else
 	DAILINK_COMP_ARRAY(COMP_CODEC("msm-stub-codec.1", "msm-stub-rx")),
+#endif
 	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-routing")));
 
 SND_SOC_DAILINK_DEFS(pri_mi2s_tx,
 	DAILINK_COMP_ARRAY(COMP_CPU("msm-dai-q6-mi2s.1")),
+#if IS_ENABLED(CONFIG_SND_SOC_TAS2563)
+	/* violet's TAS2563 speaker amp on I2C bus 3 */
+	DAILINK_COMP_ARRAY(COMP_CODEC("tas2563.3-004c", "tas2563 ASI1")),
+#else
 	DAILINK_COMP_ARRAY(COMP_CODEC("msm-stub-codec.1", "msm-stub-tx")),
+#endif
 	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-routing")));
 
 SND_SOC_DAILINK_DEFS(sec_mi2s_rx,
