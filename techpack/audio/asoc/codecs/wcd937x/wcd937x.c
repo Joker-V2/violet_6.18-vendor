@@ -3131,8 +3131,9 @@ static int wcd937x_suspend(struct device *dev)
 		return -ENODEV;
 
 	wcd937x = dev_get_drvdata(dev);
+	/* Nothing to power down until the codec has bound */
 	if (!wcd937x)
-		return -EINVAL;
+		return 0;
 
 	pdata = dev_get_platdata(wcd937x->dev);
 
