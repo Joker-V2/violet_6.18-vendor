@@ -793,7 +793,7 @@ struct TFirmware {
 struct tas2563_priv {
 	struct device *dev;
 	struct regmap *regmap;
-	struct snd_soc_codec *codec;
+	struct snd_soc_component *codec;
 	struct mutex dev_lock;
 	struct delayed_work irq_work;
 	struct hrtimer mtimerwork;

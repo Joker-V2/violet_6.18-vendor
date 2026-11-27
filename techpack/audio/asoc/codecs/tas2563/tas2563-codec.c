@@ -48,6 +48,7 @@
 #include <linux/crc8.h>
 
 #include "tas2563.h"
+#include <linux/kernel_read_file.h>
 #include "tas2563-codec.h"
 
 #define	PPC_DRIVER_CRCCHK			0x00000200
@@ -60,7 +61,6 @@
 
 #define TAS2563_UDELAY 0xFFFFFFFE
 #define TAS2563_MDELAY 0xFFFFFFFE
-#define KCONTROL_CODEC
 
 #define TAS2563_BLOCK_PLL				0x00
 #define TAS2563_BLOCK_PGM_ALL			0x0d
@@ -87,10 +87,10 @@ static int tas2563_load_configuration(struct tas2563_priv *pTAS2563,
 static int tas2563_load_coefficient(struct tas2563_priv *pTAS2563,
 	int nPrevConfig, int nNewConfig, bool bPowerOn);
 
-static unsigned int tas2563_codec_read(struct snd_soc_codec *codec,
+static unsigned int tas2563_codec_read(struct snd_soc_component *codec,
 		unsigned int reg)
 {
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	int nResult = 0;
 	unsigned int value = 0;
 
@@ -662,35 +662,23 @@ static int tas2563_load_calibration(struct tas2563_priv *pTAS2563,	char *pFileNa
 {
 	int nResult = 0;
 
-	int nFile;
-	mm_segment_t fs;
 	unsigned char pBuffer[1000];
-	int nSize = 0;
+	void *pData = pBuffer;
+	ssize_t nSize;
 
 	dev_info(pTAS2563->dev, "%s:\n", __func__);
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
-	nFile = sys_open(pFileName, O_RDONLY, 0);
+	nSize = kernel_read_file_from_path(pFileName, 0, &pData, sizeof(pBuffer),
+					   NULL, READING_FIRMWARE);
+	if (nSize < 0)
+		dev_err(pTAS2563->dev, "TAS2563 cannot open calibration file: %s (%zd)\n",
+			pFileName, nSize);
 
-	dev_info(pTAS2563->dev, "TAS2563 calibration file = %s, handle = %d\n",
-		pFileName, nFile);
-
-	if (nFile >= 0) {
-		nSize = sys_read(nFile, pBuffer, 1000);
-		sys_close(nFile);
-	} else {
-		dev_err(pTAS2563->dev, "TAS2563 cannot open calibration file: %s\n",
-			pFileName);
-	}
-
-	set_fs(fs);
-
-	if (!nSize)
+	if (nSize <= 0)
 		goto end;
 
 	tas2563_clear_firmware(pTAS2563->mpCalFirmware);
-	dev_info(pTAS2563->dev, "TAS2563 calibration file size = %d\n", nSize);
+	dev_info(pTAS2563->dev, "TAS2563 calibration file size = %zd\n", nSize);
 	nResult = fw_parse(pTAS2563, pTAS2563->mpCalFirmware, pBuffer, nSize);
 
 	if (nResult)
@@ -703,10 +691,10 @@ end:
 	return nResult;
 }
 
-static int tas2563_codec_write(struct snd_soc_codec *codec, unsigned int reg,
+static int tas2563_codec_write(struct snd_soc_component *codec, unsigned int reg,
 	unsigned int value)
 {
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
 	int nResult = 0;
 
@@ -1077,9 +1065,9 @@ static int fw_parse(struct tas2563_priv *pTAS2563,
 }
 
 
-static int tas2563_codec_suspend(struct snd_soc_codec *codec)
+static int tas2563_codec_suspend(struct snd_soc_component *codec)
 {
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	int ret = 0;
 
 	mutex_lock(&pTAS2563->codec_lock);
@@ -1091,9 +1079,9 @@ static int tas2563_codec_suspend(struct snd_soc_codec *codec)
 	return ret;
 }
 
-static int tas2563_codec_resume(struct snd_soc_codec *codec)
+static int tas2563_codec_resume(struct snd_soc_component *codec)
 {
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	int ret = 0;
 
 	mutex_lock(&pTAS2563->codec_lock);
@@ -1220,12 +1208,8 @@ end:
 static int tas2563_dac_event(struct snd_soc_dapm_widget *w,
 			struct snd_kcontrol *kcontrol, int event)
 {
-#ifdef KCONTROL_CODEC
-	struct snd_soc_codec *codec = snd_soc_dapm_to_codec(w->dapm);
-#else
-	struct snd_soc_codec *codec = w->codec;
-#endif
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = snd_soc_dapm_to_component(w->dapm);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
 	switch (event) {
 	case SND_SOC_DAPM_POST_PMU:
@@ -1253,10 +1237,10 @@ static const struct snd_soc_dapm_route tas2563_audio_map[] = {
 	{"OUT", NULL, "DAC"},
 };
 
-static int tas2563_mute(struct snd_soc_dai *dai, int mute)
+static int tas2563_mute(struct snd_soc_dai *dai, int mute, int stream)
 {
-	struct snd_soc_codec *codec = dai->codec;
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = dai->component;
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
         dev_info(pTAS2563->dev, "%s\n", __func__);
 	mutex_lock(&pTAS2563->codec_lock);
@@ -1272,7 +1256,7 @@ static int tas2563_mute(struct snd_soc_dai *dai, int mute)
 }
 
 
-static int tas2563_slot_config(struct snd_soc_codec *codec, struct tas2563_priv *pTAS2563, int blr_clk_ratio)
+static int tas2563_slot_config(struct snd_soc_component *codec, struct tas2563_priv *pTAS2563, int blr_clk_ratio)
 {
 	int ret = 0;
 	ret = pTAS2563->update_bits(pTAS2563,
@@ -1466,7 +1450,7 @@ int tas2563_load_default(struct tas2563_priv *pTAS2563)
 
 	/*if setting format was not called by asoc, then set it default*/
 	if(pTAS2563->mnASIFormat == 0)
-                pTAS2563->mnASIFormat = SND_SOC_DAIFMT_CBS_CFS 
+                pTAS2563->mnASIFormat = SND_SOC_DAIFMT_CBC_CFC 
 				| SND_SOC_DAIFMT_IB_NF 
 				| SND_SOC_DAIFMT_I2S;
 	ret = tas2563_set_fmt(pTAS2563, pTAS2563->mnASIFormat);
@@ -1568,6 +1552,7 @@ static int tas2563_load_coefficient(struct tas2563_priv *pTAS2563,
 		pPrevConfiguration = &(pTAS2563->mpFirmware->mpConfigurations[nPrevConfig]);
 
 	pNewConfiguration = &(pTAS2563->mpFirmware->mpConfigurations[nNewConfig]);
+	pProgram = &(pTAS2563->mpFirmware->mpPrograms[pTAS2563->mnCurrentProgram]);
 	pTAS2563->mnCurrentConfiguration = nNewConfig;
 	pTAS2563->mnCurrentSampleRate = pNewConfiguration->mnSamplingRate;
 
@@ -2062,12 +2047,8 @@ end:
 static int tas2563_configuration_get(struct snd_kcontrol *pKcontrol,
 	struct snd_ctl_elem_value *pValue)
 {
-#ifdef KCONTROL_CODEC
-	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(pKcontrol);
-#else
-	struct snd_soc_codec *codec = snd_kcontrol_chip(pKcontrol);
-#endif
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = snd_soc_kcontrol_component(pKcontrol);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
 	mutex_lock(&pTAS2563->codec_lock);
 
@@ -2082,12 +2063,8 @@ static int tas2563_configuration_get(struct snd_kcontrol *pKcontrol,
 static int tas2563_configuration_put(struct snd_kcontrol *pKcontrol,
 	struct snd_ctl_elem_value *pValue)
 {
-#ifdef KCONTROL_CODEC
-	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(pKcontrol);
-#else
-	struct snd_soc_codec *codec = snd_kcontrol_chip(pKcontrol);
-#endif
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = snd_soc_kcontrol_component(pKcontrol);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	unsigned int nConfiguration = pValue->value.integer.value[0];
 	int ret = 0;
 
@@ -2105,8 +2082,8 @@ static int tas2563_hw_params(struct snd_pcm_substream *substream,
 		struct snd_pcm_hw_params *params,
 		struct snd_soc_dai *dai)
 {
-	struct snd_soc_codec *codec = dai->codec;
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = dai->component;
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	int nResult = 0;
 	int blr_clk_ratio;
 
@@ -2143,7 +2120,7 @@ static int tas2563_set_fmt(struct tas2563_priv *pTAS2563, unsigned int fmt)
 	int ret = 0;
 
 	switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
-	case SND_SOC_DAIFMT_CBS_CFS:
+	case SND_SOC_DAIFMT_CBC_CFC:
 		asi_cfg_1 = 0x00;
 		break;
 	default:
@@ -2198,8 +2175,8 @@ static int tas2563_set_fmt(struct tas2563_priv *pTAS2563, unsigned int fmt)
 
 static int tas2563_set_dai_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 {
-	struct snd_soc_codec *codec = dai->codec;
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = dai->component;
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	int ret = 0;
 
 	dev_info(pTAS2563->dev, "%s, format=0x%x\n", __func__, fmt);
@@ -2217,8 +2194,8 @@ static int tas2563_set_dai_tdm_slot(struct snd_soc_dai *dai,
 		int slots, int slot_width)
 {
 	int ret = 0;
-	struct snd_soc_codec *codec = dai->codec;
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = dai->component;
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
 	dev_info(pTAS2563->dev, "%s, tx_mask:%d, rx_mask:%d, slots:%d, slot_width:%d",
 			__func__, tx_mask, rx_mask, slots, slot_width);
@@ -2231,12 +2208,8 @@ static int tas2563_set_dai_tdm_slot(struct snd_soc_dai *dai,
 static int tas2563_program_get(struct snd_kcontrol *pKcontrol,
 	struct snd_ctl_elem_value *pValue)
 {
-#ifdef KCONTROL_CODEC
-	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(pKcontrol);
-#else
-	struct snd_soc_codec *codec = snd_kcontrol_chip(pKcontrol);
-#endif
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = snd_soc_kcontrol_component(pKcontrol);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
 	mutex_lock(&pTAS2563->codec_lock);
 
@@ -2251,12 +2224,8 @@ static int tas2563_program_get(struct snd_kcontrol *pKcontrol,
 static int tas2563_program_put(struct snd_kcontrol *pKcontrol,
 	struct snd_ctl_elem_value *pValue)
 {
-#ifdef KCONTROL_CODEC
-	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(pKcontrol);
-#else
-	struct snd_soc_codec *codec = snd_kcontrol_chip(pKcontrol);
-#endif
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = snd_soc_kcontrol_component(pKcontrol);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	unsigned int nProgram = pValue->value.integer.value[0];
 	int ret = 0, nConfiguration = -1;
 
@@ -2273,12 +2242,8 @@ static int tas2563_program_put(struct snd_kcontrol *pKcontrol,
 static int tas2563_calibration_get(struct snd_kcontrol *pKcontrol,
 	struct snd_ctl_elem_value *pValue)
 {
-#ifdef KCONTROL_CODEC
-	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(pKcontrol);
-#else
-	struct snd_soc_codec *codec = snd_kcontrol_chip(pKcontrol);
-#endif
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = snd_soc_kcontrol_component(pKcontrol);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
 	mutex_lock(&pTAS2563->codec_lock);
 
@@ -2294,12 +2259,8 @@ static int tas2563_calibration_get(struct snd_kcontrol *pKcontrol,
 static int tas2563_calibration_put(struct snd_kcontrol *pKcontrol,
 	struct snd_ctl_elem_value *pValue)
 {
-#ifdef KCONTROL_CODEC
-	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(pKcontrol);
-#else
-	struct snd_soc_codec *codec = snd_kcontrol_chip(pKcontrol);
-#endif
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct snd_soc_component *codec = snd_soc_kcontrol_component(pKcontrol);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 	unsigned int nCalibration = pValue->value.integer.value[0];
 	int ret = 0;
 
@@ -2312,7 +2273,8 @@ static int tas2563_calibration_put(struct snd_kcontrol *pKcontrol,
 }
 
 static struct snd_soc_dai_ops tas2563_dai_ops = {
-	.digital_mute = tas2563_mute,
+	.mute_stream = tas2563_mute,
+	.no_capture_mute = 1,
 	.hw_params  = tas2563_hw_params,
 	.set_fmt    = tas2563_set_dai_fmt,
 	.set_tdm_slot = tas2563_set_dai_tdm_slot,
@@ -2347,13 +2309,13 @@ static struct snd_soc_dai_driver tas2563_dai_driver[] = {
 			.formats    = TAS2563_FORMATS,
 		},
 		.ops = &tas2563_dai_ops,
-		.symmetric_rates = 1,
+		.symmetric_rate = 1,
 	},
 };
 
-static int tas2563_codec_probe(struct snd_soc_codec *codec)
+static int tas2563_codec_probe(struct snd_soc_component *codec)
 {
-	struct tas2563_priv *pTAS2563 = snd_soc_codec_get_drvdata(codec);
+	struct tas2563_priv *pTAS2563 = snd_soc_component_get_drvdata(codec);
 
 	pTAS2563->codec = codec;
 	pTAS2563->set_calibration = tas2563_set_calibration;
@@ -2364,9 +2326,8 @@ static int tas2563_codec_probe(struct snd_soc_codec *codec)
 	return 0;
 }
 
-static int tas2563_codec_remove(struct snd_soc_codec *codec)
+static void tas2563_codec_remove(struct snd_soc_component *codec)
 {
-	return 0;
 }
 
 /*static DECLARE_TLV_DB_SCALE(dac_tlv, 0, 100, 0);*/
@@ -2384,25 +2345,19 @@ static const struct snd_kcontrol_new tas2563_snd_controls[] = {
 		tas2563_calibration_get, tas2563_calibration_put),
 };
 
-static struct snd_soc_codec_driver soc_codec_driver_tas2563 = {
+static struct snd_soc_component_driver soc_codec_driver_tas2563 = {
 	.probe			= tas2563_codec_probe,
 	.remove			= tas2563_codec_remove,
 	.read			= tas2563_codec_read,
 	.write			= tas2563_codec_write,
 	.suspend		= tas2563_codec_suspend,
 	.resume			= tas2563_codec_resume,
-#ifdef KCONTROL_CODEC
-	.component_driver = {
-#endif
 		.controls		= tas2563_snd_controls,
 		.num_controls		= ARRAY_SIZE(tas2563_snd_controls),
 		.dapm_widgets		= tas2563_dapm_widgets,
 		.num_dapm_widgets	= ARRAY_SIZE(tas2563_dapm_widgets),
 		.dapm_routes		= tas2563_audio_map,
 		.num_dapm_routes	= ARRAY_SIZE(tas2563_audio_map),
-#ifdef KCONTROL_CODEC
-	},
-#endif
 };
 
 int tas2563_register_codec(struct tas2563_priv *pTAS2563)
@@ -2410,7 +2365,7 @@ int tas2563_register_codec(struct tas2563_priv *pTAS2563)
 	int nResult = 0;
 
 	dev_info(pTAS2563->dev, "%s, enter\n", __func__);
-	nResult = snd_soc_register_codec(pTAS2563->dev,
+	nResult = snd_soc_register_component(pTAS2563->dev,
 		&soc_codec_driver_tas2563,
 		tas2563_dai_driver, ARRAY_SIZE(tas2563_dai_driver));
 	return nResult;
@@ -2418,7 +2373,7 @@ int tas2563_register_codec(struct tas2563_priv *pTAS2563)
 
 int tas2563_deregister_codec(struct tas2563_priv *pTAS2563)
 {
-	snd_soc_unregister_codec(pTAS2563->dev);
+	snd_soc_unregister_component(pTAS2563->dev);
 
 	return 0;
 }

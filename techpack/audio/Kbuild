@@ -28,6 +28,7 @@ ccflags-y += -DCONFIG_SND_SOC_MSM_QDSP6V2_INTF=1
 ccflags-y += -DCONFIG_SND_SOC_MSM_STUB=1
 ccflags-y += -DCONFIG_SND_SOC_QDSP6V2=1
 ccflags-y += -DCONFIG_SND_SOC_SM6150=1
+ccflags-y += -DCONFIG_SND_SOC_TAS2563=1
 ccflags-y += -DCONFIG_SND_SOC_WCD937X=1
 ccflags-y += -DCONFIG_SND_SOC_WCD937X_SLAVE=1
 ccflags-y += -DCONFIG_SND_SOC_WCD9XXX_V2=1
@@ -176,6 +177,17 @@ wcd937x_dlkm-y := asoc/codecs/wcd937x/wcd937x.o \
 
 obj-m += wcd937x_slave_dlkm.o
 wcd937x_slave_dlkm-y := asoc/codecs/wcd937x/wcd937x_slave.o
+
+# TAS2563 speaker amp: ASoC codec, calibration misc device and TI's tuning node
+obj-m += tas2563_dlkm.o
+tas2563_dlkm-y := asoc/codecs/tas2563/tas2563-regmap.o \
+	asoc/codecs/tas2563/tas2563-misc.o \
+	asoc/codecs/tas2563/tas2563-codec.o \
+	asoc/codecs/tas2563/tiload.o
+CFLAGS_asoc/codecs/tas2563/tas2563-regmap.o += -DCONFIG_TAS2563_REGMAP=1 -DCONFIG_TAS2563_CODEC=1 -DCONFIG_TAS2563_MISC=1
+CFLAGS_asoc/codecs/tas2563/tas2563-misc.o += -DCONFIG_TAS2563_REGMAP=1 -DCONFIG_TAS2563_CODEC=1 -DCONFIG_TAS2563_MISC=1
+CFLAGS_asoc/codecs/tas2563/tas2563-codec.o += -DCONFIG_TAS2563_REGMAP=1 -DCONFIG_TAS2563_CODEC=1 -DCONFIG_TAS2563_MISC=1
+CFLAGS_asoc/codecs/tas2563/tiload.o += -DCONFIG_TAS2563_REGMAP=1 -DCONFIG_TAS2563_CODEC=1 -DCONFIG_TAS2563_MISC=1
 
 obj-m += machine_dlkm.o
 machine_dlkm-y := asoc/sm6150.o

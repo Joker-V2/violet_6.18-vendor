@@ -385,7 +385,7 @@ int tiload_driver_init(struct tas2563_priv *pTAS2563)
 		dev_err(pTAS2563->dev, "cannot allocate major number %d\n", tiload_major);
 		return result;
 	}
-	tiload_class = class_create(THIS_MODULE, DEVICE_NAME);
+	tiload_class = class_create(DEVICE_NAME);
 	tiload_major = MAJOR(dev);
 	dev_info(pTAS2563->dev, "allocated Major Number: %d\n", tiload_major);
 

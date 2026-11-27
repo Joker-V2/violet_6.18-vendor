@@ -628,8 +628,7 @@ end:
 * platform dependent
 * should implement hardware reset functionality
 */
-static int tas2563_i2c_probe(struct i2c_client *pClient,
-	const struct i2c_device_id *pID)
+static int tas2563_i2c_probe(struct i2c_client *pClient)
 {
 	struct tas2563_priv *pTAS2563;
 	int nResult = 0;
@@ -757,8 +756,8 @@ static int tas2563_i2c_probe(struct i2c_client *pClient,
 	tiload_driver_init(pTAS2563);
 #endif
 
-	hrtimer_init(&pTAS2563->mtimerwork, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	pTAS2563->mtimerwork.function = timer_func;
+	hrtimer_setup(&pTAS2563->mtimerwork, timer_func, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
 	//INIT_WORK(&pTAS2563->mtimerwork, timer_func);
 
 	request_firmware_nowait(THIS_MODULE, 1, pFWName,
@@ -769,7 +768,7 @@ err:
 	return nResult;
 }
 
-static int tas2563_i2c_remove(struct i2c_client *pClient)
+static void tas2563_i2c_remove(struct i2c_client *pClient)
 {
 	struct tas2563_priv *pTAS2563 = i2c_get_clientdata(pClient);
 
@@ -786,7 +785,6 @@ static int tas2563_i2c_remove(struct i2c_client *pClient)
 #endif
 
 	mutex_destroy(&pTAS2563->dev_lock);
-	return 0;
 }
 
 static const struct i2c_device_id tas2563_i2c_id[] = {
