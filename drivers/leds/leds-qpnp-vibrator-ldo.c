@@ -43,7 +43,6 @@
  * overdrive(30ms).
  */
 #define QPNP_VIB_MIN_PLAY_MS		50
-#define QPNP_VIB_PLAY_MS		5000
 #define QPNP_VIB_MAX_PLAY_MS		15000
 #define QPNP_VIB_OVERDRIVE_PLAY_MS	30
 
@@ -246,103 +245,6 @@ static enum hrtimer_restart vib_overdrive_timer(struct hrtimer *timer)
 	return HRTIMER_NORESTART;
 }
 
-static ssize_t qpnp_vib_show_state(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct led_classdev *cdev = dev_get_drvdata(dev);
-	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
-						cdev);
-
-	return sysfs_emit(buf, "%d\n", chip->vib_enabled);
-}
-
-static ssize_t qpnp_vib_store_state(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	/* At present, nothing to do with setting state */
-	return count;
-}
-
-static ssize_t qpnp_vib_show_duration(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct led_classdev *cdev = dev_get_drvdata(dev);
-	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
-						cdev);
-	ktime_t time_rem;
-	s64 time_ms = 0;
-
-	if (hrtimer_active(&chip->stop_timer)) {
-		time_rem = hrtimer_get_remaining(&chip->stop_timer);
-		time_ms = ktime_to_ms(time_rem);
-	}
-
-	return sysfs_emit(buf, "%lld\n", time_ms);
-}
-
-static ssize_t qpnp_vib_store_duration(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	struct led_classdev *cdev = dev_get_drvdata(dev);
-	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
-						cdev);
-	u32 val;
-	int ret;
-
-	ret = kstrtouint(buf, 0, &val);
-	if (ret < 0)
-		return ret;
-
-	/* setting 0 on duration is NOP for now */
-	if (val <= 0)
-		return count;
-
-	if (val < QPNP_VIB_MIN_PLAY_MS)
-		val = QPNP_VIB_MIN_PLAY_MS;
-
-	if (val > QPNP_VIB_MAX_PLAY_MS)
-		val = QPNP_VIB_MAX_PLAY_MS;
-
-	mutex_lock(&chip->lock);
-	chip->vib_play_ms = val;
-	mutex_unlock(&chip->lock);
-
-	return count;
-}
-
-static ssize_t qpnp_vib_show_activate(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	/* For now nothing to show */
-	return sysfs_emit(buf, "%d\n", 0);
-}
-
-static ssize_t qpnp_vib_store_activate(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	struct led_classdev *cdev = dev_get_drvdata(dev);
-	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
-						cdev);
-	u32 val;
-	int ret;
-
-	ret = kstrtouint(buf, 0, &val);
-	if (ret < 0)
-		return ret;
-
-	if (val != 0 && val != 1)
-		return count;
-
-	mutex_lock(&chip->lock);
-	hrtimer_cancel(&chip->stop_timer);
-	chip->state = val;
-	pr_debug("state = %d, time = %llums\n", chip->state, chip->vib_play_ms);
-	mutex_unlock(&chip->lock);
-	schedule_work(&chip->vib_work);
-
-	return count;
-}
-
 static ssize_t qpnp_vib_show_vmax(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
@@ -378,17 +280,11 @@ static ssize_t qpnp_vib_store_vmax(struct device *dev,
 }
 
 static struct device_attribute qpnp_vib_attrs[] = {
-	__ATTR(state, 0664, qpnp_vib_show_state, qpnp_vib_store_state),
-	__ATTR(duration, 0664, qpnp_vib_show_duration, qpnp_vib_store_duration),
-	__ATTR(activate, 0664, qpnp_vib_show_activate, qpnp_vib_store_activate),
 	__ATTR(vmax_mv, 0664, qpnp_vib_show_vmax, qpnp_vib_store_vmax),
 };
 
 static struct attribute *vib_attrs[] = {
 	&qpnp_vib_attrs[0].attr,
-	&qpnp_vib_attrs[1].attr,
-	&qpnp_vib_attrs[2].attr,
-	&qpnp_vib_attrs[3].attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(vib);
@@ -428,15 +324,33 @@ static int qpnp_vib_parse_dt(struct device *dev, struct vib_ldo_chip *chip)
 	return ret;
 }
 
-/* Dummy functions for brightness */
 static enum led_brightness qpnp_vib_brightness_get(struct led_classdev *cdev)
 {
-	return 0;
+	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
+						cdev);
+
+	return chip->vib_enabled ? cdev->max_brightness : LED_OFF;
 }
 
-static void qpnp_vib_brightness_set(struct led_classdev *cdev,
+/*
+ * The transient trigger owns activate, duration and state, and plays a
+ * vibration by setting the brightness on and back off. The stop timer
+ * only caps a vibration left on.
+ */
+static int qpnp_vib_brightness_set(struct led_classdev *cdev,
 			enum led_brightness level)
 {
+	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
+						cdev);
+
+	mutex_lock(&chip->lock);
+	hrtimer_cancel(&chip->stop_timer);
+	chip->state = level != LED_OFF;
+	chip->vib_play_ms = QPNP_VIB_MAX_PLAY_MS;
+	mutex_unlock(&chip->lock);
+	schedule_work(&chip->vib_work);
+
+	return 0;
 }
 
 static int qpnp_vibrator_ldo_suspend(struct device *dev)
@@ -490,7 +404,7 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 	}
 
 	chip->base = (uint16_t)base;
-	chip->vib_play_ms = QPNP_VIB_PLAY_MS;
+	chip->vib_play_ms = QPNP_VIB_MAX_PLAY_MS;
 	mutex_init(&chip->lock);
 	INIT_WORK(&chip->vib_work, qpnp_vib_work);
 	INIT_WORK(&chip->overdrive_work, qpnp_vib_overdrive_work);
@@ -503,10 +417,11 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 
 	chip->cdev.name = "vibrator";
 	chip->cdev.brightness_get = qpnp_vib_brightness_get;
-	chip->cdev.brightness_set = qpnp_vib_brightness_set;
+	chip->cdev.brightness_set_blocking = qpnp_vib_brightness_set;
 	chip->cdev.max_brightness = 100;
+	chip->cdev.default_trigger = "transient";
 	chip->cdev.groups = vib_groups;
-	ret = devm_led_classdev_register(&pdev->dev, &chip->cdev);
+	ret = led_classdev_register(&pdev->dev, &chip->cdev);
 	if (ret < 0) {
 		pr_err("Error in registering led class device, ret=%d\n", ret);
 		goto fail;
@@ -527,12 +442,16 @@ static void qpnp_vibrator_ldo_remove(struct platform_device *pdev)
 {
 	struct vib_ldo_chip *chip = dev_get_drvdata(&pdev->dev);
 
+	/* No more brightness calls after this */
+	led_classdev_unregister(&chip->cdev);
+
 	if (!chip->disable_overdrive) {
 		hrtimer_cancel(&chip->overdrive_timer);
 		cancel_work_sync(&chip->overdrive_work);
 	}
 	hrtimer_cancel(&chip->stop_timer);
 	cancel_work_sync(&chip->vib_work);
+	qpnp_vib_ldo_enable(chip, false);
 	mutex_destroy(&chip->lock);
 	dev_set_drvdata(&pdev->dev, NULL);
 }
