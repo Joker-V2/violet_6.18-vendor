@@ -760,6 +760,7 @@ static int tas2563_i2c_probe(struct i2c_client *pClient)
 		      HRTIMER_MODE_REL);
 	//INIT_WORK(&pTAS2563->mtimerwork, timer_func);
 
+	INIT_DELAYED_WORK(&pTAS2563->fw_work, tas2563_fw_work);
 	request_firmware_nowait(THIS_MODULE, 1, pFWName,
 		pTAS2563->dev, GFP_KERNEL, pTAS2563, tas2563_fw_ready);
 
@@ -773,6 +774,8 @@ static void tas2563_i2c_remove(struct i2c_client *pClient)
 	struct tas2563_priv *pTAS2563 = i2c_get_clientdata(pClient);
 
 	dev_info(pTAS2563->dev, "%s\n", __func__);
+
+	cancel_delayed_work_sync(&pTAS2563->fw_work);
 
 #ifdef CONFIG_TAS2563_CODEC
 	tas2563_deregister_codec(pTAS2563);

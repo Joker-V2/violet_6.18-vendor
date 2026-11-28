@@ -1097,7 +1097,6 @@ static int tas2563_set_power_state(struct tas2563_priv *pTAS2563, int state)
 {
 	int nResult = 0, irqreg;
 	/*unsigned int nValue;*/
-	const char *pFWName;
 	struct TProgram *pProgram;
 
 	dev_info(pTAS2563->dev, "set power state: %d\n", state);
@@ -1105,15 +1104,10 @@ static int tas2563_set_power_state(struct tas2563_priv *pTAS2563, int state)
 	if ((pTAS2563->mpFirmware->mnPrograms == 0)
 		|| (pTAS2563->mpFirmware->mnConfigurations == 0)) {
 		dev_err(pTAS2563->dev, "%s, firmware not loaded\n", __func__);
-		pFWName = TAS2563_FW_NAME;
-		nResult = request_firmware_nowait(THIS_MODULE, 1, pFWName,
-			pTAS2563->dev, GFP_KERNEL, pTAS2563, tas2563_fw_ready);
-
-		if(nResult < 0) {
-			dev_err(pTAS2563->dev, "%s, firmware is not loaded, return %d\n",
-					__func__, nResult);
-			goto end;
-		}
+		/* Ask again, there is no program to run until it arrives */
+		pTAS2563->fw_tries = 0;
+		mod_delayed_work(system_wq, &pTAS2563->fw_work, 0);
+		goto end;
 	}
 	/* check safe guard*/
 	/* TBD, add back when FW ready
@@ -1642,6 +1636,17 @@ static bool tas2563_find_Tmax_in_configuration(struct tas2563_priv *pTAS2563,
 	return bFound;
 }
 
+void tas2563_fw_work(struct work_struct *work)
+{
+	struct tas2563_priv *pTAS2563 =
+		container_of(work, struct tas2563_priv, fw_work.work);
+
+	if (request_firmware_nowait(THIS_MODULE, 1, TAS2563_FW_NAME,
+				    pTAS2563->dev, GFP_KERNEL, pTAS2563,
+				    tas2563_fw_ready))
+		dev_err(pTAS2563->dev, "cannot request %s\n", TAS2563_FW_NAME);
+}
+
 void tas2563_fw_ready(const struct firmware *pFW, void *pContext)
 {
 	struct tas2563_priv *pTAS2563 = (struct tas2563_priv *) pContext;
@@ -1660,10 +1665,20 @@ void tas2563_fw_ready(const struct firmware *pFW, void *pContext)
 	dev_info(pTAS2563->dev, "%s:\n", __func__);
 
 	if (unlikely(!pFW) || unlikely(!pFW->data)) {
-		dev_err(pTAS2563->dev, "%s firmware is not loaded.\n",
-			TAS2563_FW_NAME);
+		/*
+		 * The driver probes from the ramdisk before /vendor is
+		 * mounted, so keep asking for a minute.
+		 */
+		if (pTAS2563->fw_tries++ < TAS2563_FW_TRIES) {
+			schedule_delayed_work(&pTAS2563->fw_work, HZ);
+		} else {
+			dev_err(pTAS2563->dev, "%s firmware is not loaded.\n",
+				TAS2563_FW_NAME);
+		}
 		goto end;
 	}
+	dev_info(pTAS2563->dev, "%s loaded after %d retries\n",
+		 TAS2563_FW_NAME, pTAS2563->fw_tries);
 
 	if (pTAS2563->mpFirmware->mpConfigurations) {
 		nProgram = pTAS2563->mnCurrentProgram;

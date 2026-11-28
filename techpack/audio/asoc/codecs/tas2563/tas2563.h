@@ -796,6 +796,8 @@ struct tas2563_priv {
 	struct snd_soc_component *codec;
 	struct mutex dev_lock;
 	struct delayed_work irq_work;
+	struct delayed_work fw_work;
+	int fw_tries;
 	struct hrtimer mtimerwork;
 	int mnClkin;
 	int mnClkid;
