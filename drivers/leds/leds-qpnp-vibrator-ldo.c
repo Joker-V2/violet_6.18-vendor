@@ -178,6 +178,19 @@ static int qpnp_vibrator_play_on(struct vib_ldo_chip *chip)
 	return ret;
 }
 
+static void qpnp_vib_dbg_regs(struct vib_ldo_chip *chip, const char *when)
+{
+	unsigned int st = 0, en = 0, lb = 0, ub = 0;
+
+	regmap_read(chip->regmap, chip->base + QPNP_VIB_LDO_REG_STATUS1, &st);
+	regmap_read(chip->regmap, chip->base + QPNP_VIB_LDO_REG_EN_CTL, &en);
+	regmap_read(chip->regmap, chip->base + QPNP_VIB_LDO_REG_VSET_LB, &lb);
+	regmap_read(chip->regmap, chip->base + QPNP_VIB_LDO_REG_VSET_LB + 1,
+		    &ub);
+	pr_info("violet_dbg: vib %s: enabled=%d status1=%#04x en_ctl=%#04x vset=%#04x%02x\n",
+		when, chip->vib_enabled, st, en, ub, lb);
+}
+
 static void qpnp_vib_work(struct work_struct *work)
 {
 	struct vib_ldo_chip *chip = container_of(work, struct vib_ldo_chip,
@@ -192,12 +205,14 @@ static void qpnp_vib_work(struct work_struct *work)
 			hrtimer_start(&chip->stop_timer,
 				      ms_to_ktime(chip->vib_play_ms),
 				      HRTIMER_MODE_REL);
+		qpnp_vib_dbg_regs(chip, ret ? "on failed" : "on");
 	} else {
 		if (!chip->disable_overdrive) {
 			hrtimer_cancel(&chip->overdrive_timer);
 			cancel_work_sync(&chip->overdrive_work);
 		}
 		qpnp_vib_ldo_enable(chip, false);
+		qpnp_vib_dbg_regs(chip, "off");
 	}
 }
 
@@ -343,6 +358,7 @@ static int qpnp_vib_brightness_set(struct led_classdev *cdev,
 	struct vib_ldo_chip *chip = container_of(cdev, struct vib_ldo_chip,
 						cdev);
 
+	pr_info("violet_dbg: vib brightness <- %d\n", level);
 	mutex_lock(&chip->lock);
 	hrtimer_cancel(&chip->stop_timer);
 	chip->state = level != LED_OFF;
