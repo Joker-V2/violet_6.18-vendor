@@ -2043,7 +2043,8 @@ static int adm_memory_map_regions(phys_addr_t *buf_add, uint32_t mempool_id,
 	int     i = 0;
 	int     cmd_size = 0;
 
-	pr_debug("%s:\n", __func__);
+	pr_info("violet_dbg: adm map %u bytes x%u by %ps\n", *bufsz, bufcnt,
+		__builtin_return_address(0));
 	if (this_adm.apr == NULL) {
 		this_adm.apr = apr_register("ADSP", "ADM", adm_callback,
 						0xFFFFFFFF, &this_adm);
@@ -2125,7 +2126,7 @@ static int adm_memory_unmap_regions(void)
 	struct  avs_cmd_shared_mem_unmap_regions unmap_regions;
 	int     ret = 0;
 
-	pr_debug("%s:\n", __func__);
+	pr_info("violet_dbg: adm unmap by %ps\n", __builtin_return_address(0));
 	if (this_adm.apr == NULL) {
 		pr_err("%s: APR handle NULL\n", __func__);
 		return -EINVAL;
@@ -2260,6 +2261,7 @@ static void send_adm_custom_topology(void)
 	adm_top.payload_size = cal_block->cal_data.size;
 
 	atomic_set(&this_adm.adm_stat, -1);
+	pr_info("violet_dbg: adm add topologies %d bytes\n", adm_top.payload_size);
 	pr_debug("%s: Sending ADM_CMD_ADD_TOPOLOGIES payload = 0x%pK, size = %d\n",
 		__func__, &cal_block->cal_data.paddr,
 		adm_top.payload_size);
@@ -3585,8 +3587,8 @@ int adm_open_v2(int port_id, int path, int rate, int channel_mode, int topology,
 
 	/* Create a COPP if port id are not enabled */
 	if (atomic_read(&this_adm.copp.cnt[port_idx][copp_idx]) == 0) {
-		pr_debug("%s: open ADM: port_idx: %d, copp_idx: %d\n", __func__,
-			 port_idx, copp_idx);
+		pr_info("violet_dbg: adm dsp open port 0x%x copp %d topo 0x%x app %d\n",
+			port_id, copp_idx, topology, app_type);
 		if ((topology == SRS_TRUMEDIA_TOPOLOGY_ID) &&
 		      perf_mode == LEGACY_PCM_MODE) {
 			int res;
@@ -3892,6 +3894,11 @@ int adm_open_v2(int port_id, int path, int rate, int channel_mode, int topology,
 		}
 	}
 
+	pr_info("violet_dbg: adm open port 0x%x path %d copp %d cnt %d topo 0x%x app %d acdb %d rate %d bw %d perf %d by %ps\n",
+		port_id, path, copp_idx,
+		atomic_read(&this_adm.copp.cnt[port_idx][copp_idx]),
+		topology, app_type, acdb_id, rate, bit_width, perf_mode,
+		__builtin_return_address(0));
 	return copp_idx;
 }
 EXPORT_SYMBOL(adm_open_v2);
@@ -4325,6 +4332,10 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 	}
 
 	atomic_dec(&this_adm.copp.cnt[port_idx][copp_idx]);
+	pr_info("violet_dbg: adm close port 0x%x copp %d cnt %d by %ps\n",
+		port_id, copp_idx,
+		atomic_read(&this_adm.copp.cnt[port_idx][copp_idx]),
+		__builtin_return_address(0));
 	if (!(atomic_read(&this_adm.copp.cnt[port_idx][copp_idx]))) {
 		copp_id = adm_get_copp_id(port_idx, copp_idx);
 		pr_debug("%s: Closing ADM port_idx:%d copp_idx:%d copp_id:0x%x\n",

@@ -43028,11 +43028,15 @@ static void msm_routing_load_topology(size_t data_size, void *data)
 
 	mutex_lock(&loaded_topo_lock);
 	for (i = 0; i < num_loaded_topo; i++)
-		if (loaded_topo[i] == topology_id)
+		if (loaded_topo[i] == topology_id) {
+			pr_info("violet_dbg: topology 0x%x already loaded\n",
+				topology_id);
 			goto unlock;
+		}
 
 	ret = q6core_load_unload_topo_modules(topology_id,
 		CORE_LOAD_TOPOLOGY);
+	pr_info("violet_dbg: load topology 0x%x ret %d\n", topology_id, ret);
 	if (ret < 0)
 		pr_debug("%s %d load topology failed\n",
 				 __func__, topology_id);
@@ -43045,6 +43049,7 @@ unlock:
 static void msm_routing_unload_topology(uint32_t topology_id)
 {
 	/* see loaded_topo: modules stay loaded until the DSP restarts */
+	pr_info("violet_dbg: keep topology 0x%x loaded\n", topology_id);
 }
 
 static int msm_routing_adsp_state_cb(struct notifier_block *nb,

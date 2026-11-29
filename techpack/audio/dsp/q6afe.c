@@ -7892,7 +7892,8 @@ int afe_cmd_memory_map(phys_addr_t dma_addr_p, u32 dma_buf_sz)
 	struct  afe_service_shared_map_region_payload *mregion_pl = NULL;
 	int index = 0;
 
-	pr_debug("%s:\n", __func__);
+	pr_info("violet_dbg: afe map %u bytes by %ps\n", dma_buf_sz,
+		__builtin_return_address(0));
 
 	if (this_afe.apr == NULL) {
 		this_afe.apr = apr_register("ADSP", "AFE", afe_callback,
@@ -8114,7 +8115,8 @@ int afe_cmd_memory_unmap(u32 mem_map_handle)
 	struct afe_service_cmd_shared_mem_unmap_regions mregion;
 	int index = 0;
 
-	pr_debug("%s: handle 0x%x\n", __func__, mem_map_handle);
+	pr_info("violet_dbg: afe unmap 0x%x by %ps\n", mem_map_handle,
+		__builtin_return_address(0));
 
 	if (this_afe.apr == NULL) {
 		this_afe.apr = apr_register("ADSP", "AFE", afe_callback,

@@ -465,6 +465,9 @@ static int wcd937x_tx_connect_port(struct snd_soc_component *component,
 	else
 		ret = swr_disconnect_port(wcd937x->tx_swr_dev, &port_id,
 					num_port, &ch_mask, &ch_type);
+	pr_info("violet_dbg: wcd937x tx %s type %u port %u mask 0x%x rate %u mstr %u ret %d\n",
+		enable ? "connect" : "disconnect", slv_port_type, port_id,
+		ch_mask, ch_rate, ch_type, ret);
 	return ret;
 
 }

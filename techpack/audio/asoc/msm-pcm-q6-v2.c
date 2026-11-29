@@ -387,6 +387,8 @@ static void event_handler(uint32_t opcode,
 			 __func__, token, buf_index);
 		prtd->in_frame_info[buf_index].size = payload[4];
 		prtd->in_frame_info[buf_index].offset = payload[5];
+		pr_info_ratelimited("violet_dbg: capture read done size %u offset %u start %d\n",
+			payload[4], payload[5], atomic_read(&prtd->start));
 		/* assume data size = 0 during flushing */
 		if (prtd->in_frame_info[buf_index].size) {
 			if ((int)substream->runtime->control->appl_ptr == 0 && prtd->in_frame_info[buf_index].size < prtd->pcm_count) {
@@ -1304,7 +1306,7 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 			(atomic_read(&prtd->in_count)),
 			msecs_to_jiffies(TIMEOUT_MS));
 	if (!ret) {
-		pr_debug("%s: wait_event_timeout failed\n", __func__);
+		pr_info("violet_dbg: capture read timed out\n");
 		goto fail;
 	}
 	if (prtd->reset_event) {
@@ -2351,10 +2353,10 @@ static int msm_pcm_playback_app_type_cfg_ctl_put(struct snd_kcontrol *kcontrol,
 		cfg_data.bit_width = ucontrol->value.integer.value[5];
 	if (ucontrol->value.integer.value[6] != 0)
 		cfg_data.copp_perf_mode = ucontrol->value.integer.value[6];
-	pr_debug("%s: fe_id- %llu session_type- %d be_id- %d app_type- %d acdb_dev_id- %d"
-		"sample_rate- %d copp_token- %d bit_width- %d copp_perf_mode- %d\n",
-		__func__, fe_id, session_type, be_id, cfg_data.app_type, cfg_data.acdb_dev_id,
-		cfg_data.sample_rate, cfg_data.copp_token, cfg_data.bit_width, cfg_data.copp_perf_mode);
+	pr_info("violet_dbg: app type cfg fe %llu %s be %d app %d acdb %d rate %d bw %d\n",
+		fe_id, session_type == SESSION_TYPE_TX ? "tx" : "rx", be_id,
+		cfg_data.app_type, cfg_data.acdb_dev_id, cfg_data.sample_rate,
+		cfg_data.bit_width);
 	ret = msm_pcm_routing_reg_stream_app_type_cfg(fe_id, session_type,
 						      be_id, &cfg_data);
 	if (ret < 0)
@@ -2415,10 +2417,10 @@ static int msm_pcm_capture_app_type_cfg_ctl_put(struct snd_kcontrol *kcontrol,
 		cfg_data.bit_width = ucontrol->value.integer.value[5];
 	if (ucontrol->value.integer.value[6] != 0)
 		cfg_data.copp_perf_mode = ucontrol->value.integer.value[6];
-	pr_debug("%s: fe_id- %llu session_type- %d be_id- %d app_type- %d acdb_dev_id- %d"
-		"sample_rate- %d copp_token- %d bit_width- %d copp_perf_mode- %d\n",
-		__func__, fe_id, session_type, be_id, cfg_data.app_type, cfg_data.acdb_dev_id,
-		cfg_data.sample_rate, cfg_data.copp_token, cfg_data.bit_width, cfg_data.copp_perf_mode);
+	pr_info("violet_dbg: app type cfg fe %llu %s be %d app %d acdb %d rate %d bw %d\n",
+		fe_id, session_type == SESSION_TYPE_TX ? "tx" : "rx", be_id,
+		cfg_data.app_type, cfg_data.acdb_dev_id, cfg_data.sample_rate,
+		cfg_data.bit_width);
 	ret = msm_pcm_routing_reg_stream_app_type_cfg(fe_id, session_type,
 						      be_id, &cfg_data);
 	if (ret < 0)

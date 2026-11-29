@@ -1301,6 +1301,7 @@ void q6asm_audio_client_free(struct audio_client *ac)
 		pr_err("%s: ac session invalid\n", __func__);
 		return;
 	}
+	pr_info("violet_dbg: asm free session %d\n", ac->session);
 
 	mutex_lock(&session_lock);
 
@@ -1551,6 +1552,8 @@ struct audio_client *q6asm_audio_client_alloc(app_cb cb, void *priv)
 		goto fail_send;
 	}
 
+	pr_info("violet_dbg: asm alloc session %d by %ps\n", ac->session,
+		__builtin_return_address(0));
 	pr_debug("%s: session[%d]\n", __func__, ac->session);
 
 	mutex_unlock(&session_lock);
@@ -8807,7 +8810,8 @@ static int q6asm_memory_map_regions(struct audio_client *ac, int dir,
 		pr_err("%s: mmap APR handle NULL\n", __func__);
 		return -EINVAL;
 	}
-	pr_debug("%s: Session[%d]\n", __func__, ac->session);
+	pr_info("violet_dbg: asm map session %d dir %d %u x%u\n", ac->session, dir,
+		bufsz, bufcnt);
 
 	bufcnt_t = (is_contiguous) ? 1 : bufcnt;
 	bufsz_t = (is_contiguous) ? (bufsz * bufcnt) : bufsz;
@@ -8956,7 +8960,7 @@ static int q6asm_memory_unmap_regions(struct audio_client *ac, int dir)
 		pr_err("%s: mmap APR handle NULL\n", __func__);
 		return -EINVAL;
 	}
-	pr_debug("%s: Session[%d]\n", __func__, ac->session);
+	pr_info("violet_dbg: asm unmap session %d dir %d\n", ac->session, dir);
 
 	cmd_size = sizeof(struct avs_cmd_shared_mem_unmap_regions);
 	q6asm_add_mmaphdr(ac, &mem_unmap.hdr, cmd_size, dir);

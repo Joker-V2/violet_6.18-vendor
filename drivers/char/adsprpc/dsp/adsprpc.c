@@ -3462,10 +3462,53 @@ static void fastrpc_update_invoke_count(uint32_t handle, uint64_t *perf_counter,
 
 static int fastrpc_check_pd_status(struct fastrpc_file *fl, char *sloc_name);
 
+#ifdef CONFIG_VIOLET_DBG
+/* violet dbg: per-process invoke counts, printed once a second while busy */
+static DEFINE_SPINLOCK(vdbg_rpc_lock);
+static unsigned long vdbg_rpc_next;
+static struct {
+	int tgid;
+	u32 n;
+	u64 ns;
+} vdbg_rpc[8];
+
+static void vdbg_rpc_note(int tgid, int cid, u64 ns)
+{
+	unsigned long flags;
+	int i;
+
+	spin_lock_irqsave(&vdbg_rpc_lock, flags);
+	for (i = 0; i < ARRAY_SIZE(vdbg_rpc); i++) {
+		if (vdbg_rpc[i].n && vdbg_rpc[i].tgid != tgid)
+			continue;
+		vdbg_rpc[i].tgid = tgid;
+		vdbg_rpc[i].n++;
+		vdbg_rpc[i].ns += ns;
+		break;
+	}
+	if (time_after(jiffies, vdbg_rpc_next)) {
+		for (i = 0; i < ARRAY_SIZE(vdbg_rpc); i++) {
+			if (!vdbg_rpc[i].n)
+				continue;
+			pr_info("violet_dbg: fastrpc tgid %d: %u invokes, %llu ms in kernel\n",
+				vdbg_rpc[i].tgid, vdbg_rpc[i].n,
+				div_u64(vdbg_rpc[i].ns, NSEC_PER_MSEC));
+			vdbg_rpc[i].n = 0;
+			vdbg_rpc[i].ns = 0;
+		}
+		vdbg_rpc_next = jiffies + HZ;
+	}
+	spin_unlock_irqrestore(&vdbg_rpc_lock, flags);
+}
+#else
+static inline void vdbg_rpc_note(int tgid, int cid, u64 ns) { }
+#endif
+
 int fastrpc_internal_invoke(struct fastrpc_file *fl, uint32_t mode,
 				   uint32_t msg_type,
 				   struct fastrpc_ioctl_invoke_async *inv)
 {
+	u64 vdbg_t0 = ktime_get_ns();
 	struct smq_invoke_ctx *ctx = NULL;
 	struct fastrpc_ioctl_invoke *invoke = &inv->inv;
 	int err = 0, interrupted = 0, cid = -1, perfErr = 0;
@@ -3637,6 +3680,7 @@ int fastrpc_internal_invoke(struct fastrpc_file *fl, uint32_t mode,
 	}
 
 invoke_end:
+	vdbg_rpc_note(fl->tgid, cid, ktime_get_ns() - vdbg_t0);
 	return err;
 }
 
