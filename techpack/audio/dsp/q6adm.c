@@ -1030,7 +1030,11 @@ int adm_apr_send_pkt(void *data, wait_queue_head_t *wait,
 	if (opcode == ADM_CMD_DEVICE_OPEN_V8 ||
 		opcode == ADM_CMD_DEVICE_OPEN_V6 ||
 		opcode == ADM_CMD_DEVICE_OPEN_V5) {
-		time_out = msecs_to_jiffies(2 * TIMEOUT_MS);
+		/*
+		 * The DSP still completes an open that timed out here, and
+		 * the COPP it creates is never closed.
+		 */
+		time_out = msecs_to_jiffies(5 * TIMEOUT_MS);
 	}
 
 	ret = apr_send_pkt(this_adm.apr, data);
