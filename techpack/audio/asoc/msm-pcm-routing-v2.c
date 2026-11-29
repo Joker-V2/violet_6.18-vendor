@@ -30,6 +30,7 @@
 #include <dsp/q6afe-v2.h>
 #include <dsp/q6lsm.h>
 #include <dsp/q6core.h>
+#include <dsp/audio_notifier.h>
 #include <dsp/q6common.h>
 #include <dsp/audio_cal_utils.h>
 
@@ -43004,33 +43005,64 @@ done:
 	return topology;
 }
 
+/*
+ * Topologies whose modules are loaded on the DSP. Loading reads dynamic
+ * modules (Dirac on violet) from the HLOS over FastRPC, and the COPP open
+ * that follows waits for it, up to the open timeout. Load each topology
+ * once and keep it loaded until the DSP restarts.
+ */
+#define MSM_ROUTING_MAX_LOADED_TOPO 32
+static uint32_t loaded_topo[MSM_ROUTING_MAX_LOADED_TOPO];
+static int num_loaded_topo;
+static DEFINE_MUTEX(loaded_topo_lock);
+
 static void msm_routing_load_topology(size_t data_size, void *data)
 {
 	uint32_t topology_id;
 	int ret = -EINVAL;
+	int i;
 
 	topology_id = msm_routing_get_topology(data_size, data);
-	if (topology_id != NULL_COPP_TOPOLOGY)
-		ret = q6core_load_unload_topo_modules(topology_id,
-			CORE_LOAD_TOPOLOGY);
+	if (topology_id == NULL_COPP_TOPOLOGY)
+		return;
+
+	mutex_lock(&loaded_topo_lock);
+	for (i = 0; i < num_loaded_topo; i++)
+		if (loaded_topo[i] == topology_id)
+			goto unlock;
+
+	ret = q6core_load_unload_topo_modules(topology_id,
+		CORE_LOAD_TOPOLOGY);
 	if (ret < 0)
 		pr_debug("%s %d load topology failed\n",
 				 __func__, topology_id);
-
+	else if (num_loaded_topo < MSM_ROUTING_MAX_LOADED_TOPO)
+		loaded_topo[num_loaded_topo++] = topology_id;
+unlock:
+	mutex_unlock(&loaded_topo_lock);
 }
 
 static void msm_routing_unload_topology(uint32_t topology_id)
 {
-	int ret = -EINVAL;
-
-	if (topology_id != NULL_COPP_TOPOLOGY)
-		ret = q6core_load_unload_topo_modules(topology_id,
-			CORE_UNLOAD_TOPOLOGY);
-	if (ret < 0)
-		pr_debug("%s %d unload topology failed\n",
-				 __func__, topology_id);
-
+	/* see loaded_topo: modules stay loaded until the DSP restarts */
 }
+
+static int msm_routing_adsp_state_cb(struct notifier_block *nb,
+				     unsigned long opcode, void *ptr)
+{
+	if (opcode == AUDIO_NOTIFIER_SERVICE_DOWN) {
+		mutex_lock(&loaded_topo_lock);
+		num_loaded_topo = 0;
+		mutex_unlock(&loaded_topo_lock);
+	}
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block msm_routing_adsp_nb = {
+	.notifier_call = msm_routing_adsp_state_cb,
+	.priority = -INT_MAX,
+};
 
 static int msm_routing_put_device_pp_params_mixer(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
@@ -44543,11 +44575,16 @@ int __init msm_soc_routing_platform_init(void)
 
 	asrc_drift_init();
 
+	if (audio_notifier_register("msm_routing", AUDIO_NOTIFIER_ADSP_DOMAIN,
+				    &msm_routing_adsp_nb) < 0)
+		pr_err("%s: audio notifier register failed\n", __func__);
+
 	return platform_driver_register(&msm_routing_pcm_driver);
 }
 
 void msm_soc_routing_platform_exit(void)
 {
+	audio_notifier_deregister("msm_routing");
 	asrc_drift_deinit();
 	msm_routing_delete_cal_data();
 	memset(&be_dai_name_table, 0, sizeof(be_dai_name_table));
