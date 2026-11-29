@@ -3608,7 +3608,13 @@ static int swrm_probe(struct platform_device *pdev)
 	if (!swrm->is_always_on && swrm_request_hw_vote(swrm, LPASS_AUDIO_CORE, true))
 		dev_dbg(&pdev->dev, "%s: Audio HW Vote is failed\n", __func__);
 	mutex_lock(&swrm->mlock);
-	swrm_clk_request(swrm, true);
+	ret = swrm_clk_request(swrm, true);
+	if (ret) {
+		/* the macro's clock source may not be up yet */
+		mutex_unlock(&swrm->mlock);
+		ret = -EPROBE_DEFER;
+		goto err_parse_num_dev;
+	}
 
 	swrm->rd_fifo_depth = ((swr_master_read(swrm, SWRM_COMP_PARAMS)
 				& SWRM_COMP_PARAMS_RD_FIFO_DEPTH) >> 15);
