@@ -2905,7 +2905,8 @@ static int swrm_get_logical_dev_num(struct swr_master *mstr, u64 dev_id,
 		id |= swr_master_read(swrm,
 					SWRM_ENUMERATOR_SLAVE_DEV_ID_1(i));
 
-		dev_dbg(swrm->dev, "%s: dev (num, address) (%d, 0x%llx)\n", __func__, i, id);
+		dev_info(swrm->dev, "violet_dbg: %s: dev (num, address) (%d, 0x%llx) want 0x%llx\n",
+			 __func__, i, id, dev_id);
 		/*
 		 * As pm_runtime_get_sync() brings all slaves out of reset
 		 * update logical device number for all slaves.
