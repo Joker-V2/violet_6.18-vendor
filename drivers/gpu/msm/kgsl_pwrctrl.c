@@ -18,6 +18,7 @@
 #include <linux/msm_kgsl.h>
 #include <linux/units.h>
 #include <linux/version.h>
+#include <linux/violet_dbg.h>
 #include <soc/qcom/dcvs.h>
 
 #include "kgsl_bus.h"
@@ -1227,11 +1228,55 @@ int kgsl_pwrctrl_init_sysfs(struct kgsl_device *device)
  * Track the amount of time the gpu is on vs the total system time.
  * Regularly update the percentage of busy time displayed by sysfs.
  */
+#ifdef CONFIG_VIOLET_DBG
+static u64 vdbg_gpu_busy, vdbg_gpu_total;
+
+/* GPU clock, its limits, and how busy it was since the last call */
+static void kgsl_violet_dbg_gpu_stats(unsigned int *mhz,
+				      unsigned int *busy_pct,
+				      unsigned int *min_mhz,
+				      unsigned int *max_mhz,
+				      unsigned int *state)
+{
+	struct kgsl_device *device = kgsl_get_device(0);
+	struct kgsl_pwrctrl *pwr;
+	u64 busy, total;
+	unsigned int cap;
+
+	*mhz = *busy_pct = *min_mhz = *max_mhz = *state = 0;
+	if (!device)
+		return;
+
+	pwr = &device->pwrctrl;
+	cap = max(pwr->max_pwrlevel, pwr->thermal_pwrlevel);
+	*mhz = pwr->pwrlevels[pwr->active_pwrlevel].gpu_freq / 1000000;
+	*min_mhz = pwr->pwrlevels[pwr->min_pwrlevel].gpu_freq / 1000000;
+	*max_mhz = pwr->pwrlevels[cap].gpu_freq / 1000000;
+	*state = device->state;
+
+	spin_lock(&pwr->stats_lock);
+	busy = vdbg_gpu_busy;
+	total = vdbg_gpu_total;
+	vdbg_gpu_busy = 0;
+	vdbg_gpu_total = 0;
+	spin_unlock(&pwr->stats_lock);
+
+	if (total)
+		*busy_pct = div64_u64(busy * 100, total);
+}
+#endif
+
 void kgsl_pwrctrl_busy_time(struct kgsl_device *device, u64 time, u64 busy, u64 ticks)
 {
 	struct kgsl_clk_stats *stats = &device->pwrctrl.clk_stats;
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 
+#ifdef CONFIG_VIOLET_DBG
+	spin_lock(&pwr->stats_lock);
+	vdbg_gpu_busy += busy;
+	vdbg_gpu_total += time;
+	spin_unlock(&pwr->stats_lock);
+#endif
 	stats->total += time;
 	stats->busy += busy;
 
@@ -2234,6 +2279,10 @@ int kgsl_pwrctrl_init(struct kgsl_device *device)
 
 	pm_runtime_enable(&pdev->dev);
 
+#ifdef CONFIG_VIOLET_DBG
+	violet_dbg_set_gpu_stats(kgsl_violet_dbg_gpu_stats);
+#endif
+
 	return 0;
 
 err:
@@ -2249,6 +2298,10 @@ err:
 void kgsl_pwrctrl_close(struct kgsl_device *device)
 {
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
+
+#ifdef CONFIG_VIOLET_DBG
+	violet_dbg_set_gpu_stats(NULL);
+#endif
 
 	pwr->power_flags = 0;
 
