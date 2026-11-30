@@ -26,7 +26,7 @@
 #include <linux/of_address.h>
 #include <linux/of_irq.h>
 #include <linux/dma-buf.h>
-#include <linux/memblock.h>
+#include <linux/ioport.h>
 #include <linux/soc/qcom/panel_event_notifier.h>
 #include <drm/drm_atomic_uapi.h>
 #include <drm/drm_probe_helper.h>
@@ -771,23 +771,22 @@ static int _sde_kms_release_shared_buffer(unsigned long mem_addr,
 		splash_buffer_size -= ramdump_buffer_size;
 	}
 
-	/* A no-map region never was in the linear map: leave it reserved */
-	if (!memblock_is_map_memory(mem_addr))
+	/*
+	 * A no-map region never was in the linear map, so it is not System
+	 * RAM: leave it reserved.
+	 */
+	if (region_intersects(mem_addr, splash_buffer_size,
+			      IORESOURCE_SYSTEM_RAM, IORES_DESC_NONE) !=
+	    REGION_INTERSECTS)
 		return 0;
 
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
-	memblock_phys_free(mem_addr, splash_buffer_size);
-#else
-	ret = memblock_free(mem_addr, splash_buffer_size);
-	if (ret) {
-		SDE_ERROR("continuous splash memory free failed:%d\n", ret);
-		return ret;
-	}
-#endif
-
+	/*
+	 * memblock is not for modules: its record of the region stays, but
+	 * the pages go back to the page allocator.
+	 */
 	for (pfn_idx = pfn_start; pfn_idx < pfn_end; pfn_idx++)
 		free_reserved_page(pfn_to_page(pfn_idx));
 

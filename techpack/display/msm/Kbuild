@@ -6,7 +6,7 @@ ifeq ($(KERNEL_SRC),)
 KERNEL_SRC := $(srctree)
 endif
 
-ifeq ($(CONFIG_QTI_DISPLAY_SM6150), y)
+ifneq ($(CONFIG_QTI_DISPLAY_SM6150),)
 	include $(DISPLAY_ROOT)/config/gki_sm6150disp.conf
 	LINUX_INC +=	-include $(DISPLAY_ROOT)/config/gki_sm6150dispconf.h
 endif
