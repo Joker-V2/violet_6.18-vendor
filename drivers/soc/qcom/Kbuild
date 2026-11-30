@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_QCOM_CDSP_LOADER)	+= cdsp-loader.o
+obj-$(CONFIG_QCOM_SUBSYS_COMPAT)	+= subsys-compat.o
+obj-$(CONFIG_QCOM_RMTFS_UIO)	+= rmtfs-uio.o
+obj-$(CONFIG_QCOM_WLAN_STATE)	+= wlan-state.o
+obj-$(CONFIG_QCOM_BTPOWER)	+= btpower.o

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_QSEECOM)		+= qseecom/
+obj-$(CONFIG_FPC1020_TEE)	+= fpc1020_tee.o
+obj-$(CONFIG_GOODIX_FP_TEE)	+= goodix_fp.o
