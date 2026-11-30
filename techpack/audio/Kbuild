@@ -2,7 +2,7 @@
 #
 # Audio modules for sm6150 (violet): ADSP (Q6/APR), Bolero RX/TX/VA
 # macros, WCD937x on SoundWire and the sm6150 machine driver.
-# Build with: make -C <kernel> M=techpack/audio modules
+# They build with the kernel's modules when CONFIG_QTI_AUDIO_SM6150 is set.
 
 AUDIO_ROOT := $(src)
 # Vendor kernel headers the ACK kernel does not have, see compat/README

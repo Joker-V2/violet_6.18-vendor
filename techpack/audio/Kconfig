@@ -7,7 +7,7 @@ config QTI_AUDIO_SM6150
 	select SND_COMPRESS_OFFLOAD
 	select SND_SOC_COMPRESS
 	help
-	  The audio-kernel in techpack/audio builds out of tree as modules
-	  (make M=techpack/audio): the ADSP APR/Q6 interface, the Bolero
-	  macros, WCD937x and the SM6150 machine driver the vendor audio
-	  HAL uses. This option builds in the kernel parts they need.
+	  Build the audio-kernel in techpack/audio as modules: the ADSP
+	  APR/Q6 interface, the Bolero macros, WCD937x and the SM6150
+	  machine driver the vendor audio HAL uses. This option also builds
+	  in the kernel parts they need.
