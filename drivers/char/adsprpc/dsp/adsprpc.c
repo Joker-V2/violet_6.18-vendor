@@ -9396,4 +9396,5 @@ static void __exit fastrpc_device_exit(void)
 module_init(fastrpc_device_init);
 module_exit(fastrpc_device_exit);
 
+MODULE_DESCRIPTION("Qualcomm FastRPC driver");
 MODULE_LICENSE("GPL v2");
