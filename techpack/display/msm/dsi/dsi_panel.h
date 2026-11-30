@@ -378,6 +378,10 @@ int dsi_panel_enable(struct dsi_panel *panel);
 
 int dsi_panel_post_enable(struct dsi_panel *panel);
 
+void dsi_panel_notify_enabled(struct dsi_panel *panel);
+
+void dsi_panel_notify_disabling(struct dsi_panel *panel);
+
 int dsi_panel_pre_disable(struct dsi_panel *panel);
 
 int dsi_panel_disable(struct dsi_panel *panel);

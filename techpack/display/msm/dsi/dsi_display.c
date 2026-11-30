@@ -8925,6 +8925,8 @@ int dsi_display_post_enable(struct dsi_display *display)
 		if (rc)
 			DSI_ERR("[%s] panel post-enable failed, rc=%d\n",
 				display->name, rc);
+
+		dsi_panel_notify_enabled(display->panel);
 	}
 
 	/* remove the clk vote for CMD mode panels */
@@ -8958,6 +8960,8 @@ int dsi_display_pre_disable(struct dsi_display *display)
 		if (display->config.panel_mode == DSI_OP_VIDEO_MODE)
 			dsi_panel_switch_video_mode_out(display->panel);
 	} else {
+		dsi_panel_notify_disabling(display->panel);
+
 		rc = dsi_panel_pre_disable(display->panel);
 		if (rc)
 			DSI_ERR("[%s] panel pre-disable failed, rc=%d\n",

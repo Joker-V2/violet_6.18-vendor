@@ -6,6 +6,7 @@
 
 #include <linux/delay.h>
 #include <linux/firmware.h>
+#include <linux/fwnode.h>
 #include <linux/mm.h>
 #include <linux/slab.h>
 #include <linux/gpio.h>
@@ -4159,6 +4160,12 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 
 	drm_panel_add(&panel->drm_panel);
 
+	/*
+	 * The panel node never gets a device of its own: don't keep the
+	 * devices following the panel waiting for one.
+	 */
+	fw_devlink_purge_absent_suppliers(of_fwnode_handle(of_node));
+
 	mutex_init(&panel->panel_lock);
 
 	return panel;
@@ -5298,6 +5305,22 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
+}
+
+/*
+ * Devices following the panel, like the touch part of a TDDI, act right after
+ * the panel turns on and right before it turns off.
+ */
+void dsi_panel_notify_enabled(struct dsi_panel *panel)
+{
+	if (!panel->drm_panel.enabled)
+		drm_panel_enable(&panel->drm_panel);
+}
+
+void dsi_panel_notify_disabling(struct dsi_panel *panel)
+{
+	if (panel->drm_panel.enabled)
+		drm_panel_disable(&panel->drm_panel);
 }
 
 int dsi_panel_pre_disable(struct dsi_panel *panel)
