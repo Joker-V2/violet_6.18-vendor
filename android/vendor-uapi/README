@@ -3,14 +3,14 @@ UAPI headers for the vendor HALs
 
 A ROM build compiles the Qualcomm HALs (hardware/qcom-caf/sm8150 audio,
 display and media, data-ipa-cfg-mgr, dataservices) against the kernel
-headers "make headers_install" exports from this tree. Those HALs are
-written for msm-4.14's UAPI, and the vendor userspace this kernel runs
-was built against it.
+headers "make headers_install" exports. Those HALs are written for
+msm-4.14's UAPI, and the vendor userspace the kernel runs was built
+against it.
 
-include/ holds the headers they need that this tree does not export as
+include/ holds the headers they need that the kernel does not export as
 msm-4.14 did, exactly as msm-4.14's headers_install writes them:
 
- - Qualcomm and Android headers this tree lacks: msm_ion.h, msm_kgsl.h,
+ - Qualcomm and Android headers the kernel lacks: msm_ion.h, msm_kgsl.h,
    sde_drm.h, msm_mdp.h, msm_ipa.h, rmnet, qseecom, camera, FM radio ...
  - the audio-kernel UAPI (msm_audio*.h, audio_effects.h, ...)
  - msm-4.14's copies of upstream headers that carry Qualcomm additions
@@ -18,5 +18,7 @@ msm-4.14 did, exactly as msm-4.14's headers_install writes them:
    linux/videodev2.h, linux/v4l2-controls.h (VIDC),
    sound/compress_offload.h, sound/compress_params.h (offload codecs)
 
-headers_install copies them over the regular UAPI it installs. Nothing
-in the kernel build includes them.
+The kernel's headers_install copies them over the regular UAPI it
+installs when VENDOR_UAPI names this include/ directory; a ROM build
+passes it in TARGET_KERNEL_ADDITIONAL_FLAGS. Nothing in the kernel or
+module builds includes them.
