@@ -88,7 +88,7 @@ static inline int msm_adreno_tz_reinit(struct devfreq *devfreq)
 int msm_adreno_tz_reinit(struct devfreq *devfreq);
 #endif
 
-#if defined(CONFIG_QTEE_SHM_BRIDGE)
+#if IS_ENABLED(CONFIG_QTEE_SHM_BRIDGE)
 #include <linux/qtee_shmbridge.h>
 #else
 struct qtee_shm {
