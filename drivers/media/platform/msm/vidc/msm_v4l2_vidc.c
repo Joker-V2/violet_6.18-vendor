@@ -21,6 +21,7 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/types.h>
+#include <linux/uaccess.h>
 #include <linux/io.h>
 #include "msm_vidc.h"
 #include "msm_vidc_common.h"
@@ -306,6 +307,34 @@ static long msm_v4l2_legacy_ioctl(struct file *file, unsigned int cmd,
 	return -ENOTTY;
 }
 
+/*
+ * video_usercopy() for these ioctls, whose arguments have a fixed size:
+ * the V4L2 core does not export its own
+ */
+static long msm_v4l2_legacy_usercopy(struct file *file, unsigned int cmd,
+				     unsigned long arg)
+{
+	union {
+		struct v4l2_control ctrl;
+		struct v4l2_queryctrl queryctrl;
+		struct v4l2_crop crop;
+	} karg;
+	void __user *uarg = (void __user *)arg;
+	size_t size = _IOC_SIZE(cmd);
+	long ret;
+
+	if (size > sizeof(karg))
+		return -EINVAL;
+	if (copy_from_user(&karg, uarg, size))
+		return -EFAULT;
+
+	ret = msm_v4l2_legacy_ioctl(file, cmd, &karg);
+	if (!ret && copy_to_user(uarg, &karg, size))
+		return -EFAULT;
+
+	return ret;
+}
+
 static long msm_v4l2_ioctl(struct file *file, unsigned int cmd,
 			   unsigned long arg)
 {
@@ -316,7 +345,7 @@ static long msm_v4l2_ioctl(struct file *file, unsigned int cmd,
 	case VIDIOC_G_CROP:
 		if (!get_vidc_inst(file, NULL))
 			return -EINVAL;
-		return video_usercopy(file, cmd, arg, msm_v4l2_legacy_ioctl);
+		return msm_v4l2_legacy_usercopy(file, cmd, arg);
 	}
 
 	return video_ioctl2(file, cmd, arg);
@@ -883,4 +912,6 @@ static void __exit msm_vidc_exit(void)
 module_init(msm_vidc_init);
 module_exit(msm_vidc_exit);
 
+MODULE_DESCRIPTION("Qualcomm video codec (VIDC) driver");
 MODULE_LICENSE("GPL v2");
+MODULE_IMPORT_NS("DMA_BUF");

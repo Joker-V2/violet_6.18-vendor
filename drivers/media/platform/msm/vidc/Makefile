@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-ccflags-y += -I$(srctree)/drivers/media/platform/msm/vidc/
+ccflags-y += -I$(src)
 # Cross-file helpers are declared in headers the definitions do not include
 ccflags-y += -Wno-missing-prototypes
 # HFI packets end in one-element arrays that are written past by design;
