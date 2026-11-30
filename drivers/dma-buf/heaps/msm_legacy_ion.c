@@ -597,4 +597,14 @@ static struct platform_driver msm_ion_driver = {
 		.suppress_bind_attrs = true,
 	},
 };
-builtin_platform_driver(msm_ion_driver);
+
+/* /dev/ion stays as long as buffers may exist: no module_exit() */
+static int __init msm_ion_init(void)
+{
+	return platform_driver_register(&msm_ion_driver);
+}
+module_init(msm_ion_init);
+
+MODULE_DESCRIPTION("Legacy /dev/ion for msm-4.14/4.19 vendor userspace");
+MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("DMA_BUF");
