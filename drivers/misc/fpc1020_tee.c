@@ -449,6 +449,15 @@ static irqreturn_t fpc1020_irq_handler(int irq, void *handle)
 	return IRQ_HANDLED;
 }
 
+/* Violet ships with either sensor; the bootloader says which. */
+static bool fpsensor_is_fpc(void)
+{
+	const char *bootargs;
+
+	return !of_property_read_string(of_chosen, "bootargs", &bootargs) &&
+	       strstr(bootargs, "androidboot.fpsensor=fpc");
+}
+
 static int fpc1020_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -457,8 +466,7 @@ static int fpc1020_probe(struct platform_device *pdev)
 	size_t i;
 	int rc;
 
-	/* Violet ships with either sensor; the bootloader says which. */
-	if (!strstr(saved_command_line, "androidboot.fpsensor=fpc"))
+	if (!fpsensor_is_fpc())
 		return -ENODEV;
 
 	fpc1020 = devm_kzalloc(dev, sizeof(*fpc1020), GFP_KERNEL);

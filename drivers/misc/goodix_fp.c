@@ -351,6 +351,15 @@ static const struct file_operations gf_fops = {
 	.release = gf_release,
 };
 
+/* Violet ships with either sensor; the bootloader says which. */
+static bool fpsensor_is_fpc(void)
+{
+	const char *bootargs;
+
+	return !of_property_read_string(of_chosen, "bootargs", &bootargs) &&
+	       strstr(bootargs, "androidboot.fpsensor=fpc");
+}
+
 static int gf_probe(struct platform_device *pdev)
 {
 	struct netlink_kernel_cfg netlink_cfg = {
@@ -361,8 +370,7 @@ static int gf_probe(struct platform_device *pdev)
 	struct device *cdev;
 	int i, ret;
 
-	/* Violet ships with either sensor; the bootloader says which. */
-	if (strstr(saved_command_line, "androidboot.fpsensor=fpc"))
+	if (fpsensor_is_fpc())
 		return -ENODEV;
 
 	gf_dev = devm_kzalloc(dev, sizeof(*gf_dev), GFP_KERNEL);
