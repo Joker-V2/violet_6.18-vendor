@@ -4016,6 +4016,11 @@ static int dsi_panel_i2c_tx_cmd_set(struct dsi_panel *panel)
 	return rc;
 }
 
+/* The device is part of struct dsi_panel, which dsi_panel_put() frees */
+static void dsi_panel_dev_release(struct device *dev)
+{
+}
+
 struct dsi_panel *dsi_panel_get(struct device *parent,
 				struct device_node *of_node,
 				struct device_node *parser_node,
@@ -4154,9 +4159,16 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	}
 
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+	/*
+	 * The drm_panel's device is the one panel followers find the panel
+	 * by and hold a reference to: initialize it, though it is never
+	 * registered.
+	 */
+	device_initialize(&panel->mipi_device.dev);
+	panel->mipi_device.dev.release = dsi_panel_dev_release;
+	panel->mipi_device.dev.of_node = of_node;
 	drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
 			NULL, DRM_MODE_CONNECTOR_DSI);
-	panel->mipi_device.dev.of_node = of_node;
 
 	drm_panel_add(&panel->drm_panel);
 
@@ -4182,6 +4194,7 @@ void dsi_panel_put(struct dsi_panel *panel)
 	dsi_panel_esd_config_deinit(&panel->esd_config);
 
 	kfree(panel->avr_caps.avr_step_fps_list);
+	put_device(&panel->mipi_device.dev);
 	kfree(panel);
 }
 
@@ -4275,7 +4288,11 @@ int dsi_panel_drv_deinit(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to put regs, rc=%d\n", panel->name, rc);
 
 	panel->host = NULL;
-	memset(&panel->mipi_device, 0x0, sizeof(panel->mipi_device));
+	/* Reset the DSI link, but keep the device panel followers hold */
+	panel->mipi_device.host = NULL;
+	panel->mipi_device.channel = 0;
+	panel->mipi_device.lanes = 0;
+	panel->mipi_device.mode_flags = 0;
 
 	mutex_unlock(&panel->panel_lock);
 	return rc;
