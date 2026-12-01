@@ -1577,7 +1577,7 @@ static int kgsl_pwrctrl_probe_cx_gdsc(struct kgsl_device *device, struct platfor
 {
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 
-	if (of_property_read_bool(pdev->dev.of_node, "power-domains")) {
+	if (of_property_present(pdev->dev.of_node, "power-domains")) {
 		/* Get virtual device handle for CX GDSC to control it */
 		struct device *cx_pd = dev_pm_domain_attach_by_name(&pdev->dev, "cx");
 
@@ -1588,9 +1588,16 @@ static int kgsl_pwrctrl_probe_cx_gdsc(struct kgsl_device *device, struct platfor
 		}
 		pwr->cx_pd = cx_pd;
 
+		/* Without a gmu_cx domain of its own, the GMU votes through cx */
+		if (of_property_match_string(pdev->dev.of_node, "power-domain-names",
+					     "gmu_cx") < 0) {
+			pwr->gmu_cx_pd = cx_pd;
+			return 0;
+		}
+
 		pwr->gmu_cx_pd = dev_pm_domain_attach_by_name(&pdev->dev, "gmu_cx");
 		if (IS_ERR_OR_NULL(pwr->gmu_cx_pd)) {
-			dev_err(device->dev,
+			dev_err(&pdev->dev,
 				"Failed to attach GMU cx power domain, falling back to cx pd\n");
 			/* Fallback to cx pd voting if gmu_cx pd is unavailable */
 			pwr->gmu_cx_pd = cx_pd;
@@ -1614,7 +1621,7 @@ static int kgsl_pwrctrl_probe_gx_gdsc(struct kgsl_device *device, struct platfor
 {
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 
-	if (of_property_read_bool(pdev->dev.of_node, "power-domains")) {
+	if (of_property_present(pdev->dev.of_node, "power-domains")) {
 		/* Get virtual device handle for GX GDSC to control it */
 		struct device *gx_pd = dev_pm_domain_attach_by_name(&pdev->dev, "gx");
 
