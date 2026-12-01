@@ -39,4 +39,5 @@ A ROM build syncs this repo next to the kernel and lists it in
 the Qualcomm HALs build against: pass it to the kernel's `headers_install` as
 `VENDOR_UAPI`.
 
-The branches follow msm_6.18's: `6.18-dbg` goes with `6.18-dbg`.
+The branches follow msm_6.18's: `6.18` goes with `6.18`, `6.18-dbg` with
+`6.18-dbg`.
