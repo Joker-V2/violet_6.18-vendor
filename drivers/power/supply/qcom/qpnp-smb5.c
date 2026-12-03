@@ -451,6 +451,12 @@ static int smb5_parse_dt_misc(struct smb5 *chip, struct device_node *node)
 	chg->pd_not_supported = chg->pd_not_supported ||
 			of_property_read_bool(node, "qcom,usb-pd-disable");
 
+	/*
+	 * Without PD nothing else reports the USB role or turns VBUS on in
+	 * host mode, so leave both to the charger.
+	 */
+	chg->use_extcon = chg->use_extcon || chg->pd_not_supported;
+
 	chg->lpd_disabled = chg->lpd_disabled ||
 			of_property_read_bool(node, "qcom,lpd-disable");
 
