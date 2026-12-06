@@ -3,6 +3,7 @@
 
 obj-y += drivers/firmware/qcom/
 obj-y += drivers/dma-buf/heaps/
+obj-y += drivers/regulator/
 obj-y += drivers/platform/msm/
 obj-y += drivers/power/supply/qcom/
 obj-y += drivers/soc/qcom/
