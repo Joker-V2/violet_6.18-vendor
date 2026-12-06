@@ -13,7 +13,7 @@
 #include <linux/device.h>
 #include <linux/platform_device.h>
 #include <linux/of.h>
-#include <linux/msm-bus.h>
+#include <linux/interconnect.h>
 #include <linux/pm_opp.h>
 #include <linux/slab.h>
 #include <linux/module.h>
@@ -79,7 +79,8 @@ static int cam_cpas_util_vote_bus_client_level(
 
 	CAM_DBG(CAM_CPAS, "Bus client=[%d][%s] index[%d]",
 		bus_client->client_id, bus_client->name, level);
-	msm_bus_scale_client_update_request(bus_client->client_id, level);
+	icc_set_bw(bus_client->icc_path, bus_client->vectors[level].ab,
+		bus_client->vectors[level].ib);
 	bus_client->curr_vote_level = level;
 
 	return 0;
@@ -89,8 +90,6 @@ static int cam_cpas_util_vote_bus_client_bw(
 	struct cam_cpas_bus_client *bus_client, uint64_t ab, uint64_t ib,
 	bool camnoc_bw)
 {
-	struct msm_bus_paths *path;
-	struct msm_bus_scale_pdata *pdata;
 	int idx = 0;
 	uint64_t min_camnoc_ib_bw = CAM_CPAS_AXI_MIN_CAMNOC_IB_BW;
 
@@ -142,68 +141,98 @@ static int cam_cpas_util_vote_bus_client_bw(
 			ib = CAM_CPAS_AXI_MIN_MNOC_IB_BW;
 	}
 
-	pdata = bus_client->pdata;
-	path = &(pdata->usecase[idx]);
-	path->vectors[0].ab = ab;
-	path->vectors[0].ib = ib;
+	/* ab and ib are in bytes per second here */
+	bus_client->vectors[idx].ab = Bps_to_icc(ab);
+	bus_client->vectors[idx].ib = Bps_to_icc(ib);
 
 	CAM_DBG(CAM_CPAS, "Bus client=[%d][%s] :ab[%llu] ib[%llu], index[%d]",
 		bus_client->client_id, bus_client->name, ab, ib, idx);
-	msm_bus_scale_client_update_request(bus_client->client_id, idx);
+	icc_set_bw(bus_client->icc_path, bus_client->vectors[idx].ab,
+		bus_client->vectors[idx].ib);
 
 	return 0;
 }
 
+/*
+ * The bus clients keep their msm-bus DT nodes: qcom,msm-bus,name names the
+ * interconnect path of the CPAS device, qcom,msm-bus,vectors-KBps gives the
+ * bandwidth of each use case. The source and destination IDs in the vectors
+ * are only kept for the logs.
+ */
 static int cam_cpas_util_register_bus_client(
 	struct cam_hw_soc_info *soc_info, struct device_node *dev_node,
 	struct cam_cpas_bus_client *bus_client)
 {
-	struct msm_bus_scale_pdata *pdata = NULL;
-	uint32_t client_id;
-	int rc;
+	static uint32_t bus_client_count;
+	struct cam_cpas_bus_vector *vectors;
+	struct icc_path *path;
+	const char *name;
+	uint32_t num_cases = 0, num_paths = 0, val;
+	int i, rc;
 
-	pdata = msm_bus_pdata_from_node(soc_info->pdev,
-		dev_node);
-	if (!pdata) {
-		CAM_ERR(CAM_CPAS, "failed get_pdata");
+	rc = of_property_read_string(dev_node, "qcom,msm-bus,name", &name);
+	if (rc) {
+		CAM_ERR(CAM_CPAS, "%pOF: no qcom,msm-bus,name", dev_node);
+		return rc;
+	}
+
+	of_property_read_u32(dev_node, "qcom,msm-bus,num-cases", &num_cases);
+	of_property_read_u32(dev_node, "qcom,msm-bus,num-paths", &num_paths);
+	if (!num_cases || num_paths != 1 ||
+		of_property_count_u32_elems(dev_node,
+			"qcom,msm-bus,vectors-KBps") != num_cases * 4) {
+		CAM_ERR(CAM_CPAS, "%s: bad vectors, cases=%u paths=%u",
+			name, num_cases, num_paths);
 		return -EINVAL;
 	}
 
-	if ((pdata->num_usecases == 0) ||
-		(pdata->usecase[0].num_paths == 0)) {
-		CAM_ERR(CAM_CPAS, "usecase=%d", pdata->num_usecases);
-		rc = -EINVAL;
-		goto error;
-	}
+	vectors = kcalloc(num_cases, sizeof(*vectors), GFP_KERNEL);
+	if (!vectors)
+		return -ENOMEM;
 
-	client_id = msm_bus_scale_register_client(pdata);
-	if (!client_id) {
-		CAM_ERR(CAM_CPAS, "failed in register ahb bus client");
-		rc = -EINVAL;
-		goto error;
+	for (i = 0; i < num_cases; i++) {
+		of_property_read_u32_index(dev_node,
+			"qcom,msm-bus,vectors-KBps", i * 4 + 2, &val);
+		vectors[i].ab = val;
+		of_property_read_u32_index(dev_node,
+			"qcom,msm-bus,vectors-KBps", i * 4 + 3, &val);
+		vectors[i].ib = val;
 	}
 
 	bus_client->dyn_vote = of_property_read_bool(dev_node,
 		"qcom,msm-bus-vector-dyn-vote");
 
-	if (bus_client->dyn_vote && (pdata->num_usecases != 2)) {
-		CAM_ERR(CAM_CPAS, "Excess or less vectors %d",
-			pdata->num_usecases);
+	if (bus_client->dyn_vote && (num_cases != 2)) {
+		CAM_ERR(CAM_CPAS, "Excess or less vectors %d", num_cases);
 		rc = -EINVAL;
-		goto fail_unregister_client;
+		goto error;
 	}
 
-	msm_bus_scale_client_update_request(client_id, 0);
+	path = of_icc_get(soc_info->dev, name);
+	if (IS_ERR_OR_NULL(path)) {
+		rc = path ? PTR_ERR(path) : -ENOENT;
+		if (rc != -EPROBE_DEFER)
+			CAM_ERR(CAM_CPAS, "No interconnect path %s: %d",
+				name, rc);
+		goto error;
+	}
 
-	bus_client->src = pdata->usecase[0].vectors[0].src;
-	bus_client->dst = pdata->usecase[0].vectors[0].dst;
-	bus_client->pdata = pdata;
-	bus_client->client_id = client_id;
-	bus_client->num_usecases = pdata->num_usecases;
-	bus_client->num_paths = pdata->usecase[0].num_paths;
+	icc_set_bw(path, vectors[0].ab, vectors[0].ib);
+
+	of_property_read_u32_index(dev_node, "qcom,msm-bus,vectors-KBps", 0,
+		&val);
+	bus_client->src = val;
+	of_property_read_u32_index(dev_node, "qcom,msm-bus,vectors-KBps", 1,
+		&val);
+	bus_client->dst = val;
+	bus_client->icc_path = path;
+	bus_client->vectors = vectors;
+	bus_client->client_id = ++bus_client_count;
+	bus_client->num_usecases = num_cases;
+	bus_client->num_paths = num_paths;
 	bus_client->curr_vote_level = 0;
 	bus_client->valid = true;
-	bus_client->name = pdata->name;
+	bus_client->name = name;
 	mutex_init(&bus_client->lock);
 
 	CAM_DBG(CAM_CPAS, "Bus Client=[%d][%s] : src=%d, dst=%d",
@@ -211,11 +240,9 @@ static int cam_cpas_util_register_bus_client(
 		bus_client->src, bus_client->dst);
 
 	return 0;
-fail_unregister_client:
-	msm_bus_scale_unregister_client(bus_client->client_id);
 error:
+	kfree(vectors);
 	return rc;
-
 }
 
 static int cam_cpas_util_unregister_bus_client(
@@ -229,7 +256,10 @@ static int cam_cpas_util_unregister_bus_client(
 	else
 		cam_cpas_util_vote_bus_client_level(bus_client, 0);
 
-	msm_bus_scale_unregister_client(bus_client->client_id);
+	icc_put(bus_client->icc_path);
+	kfree(bus_client->vectors);
+	bus_client->icc_path = NULL;
+	bus_client->vectors = NULL;
 	bus_client->valid = false;
 
 	mutex_destroy(&bus_client->lock);

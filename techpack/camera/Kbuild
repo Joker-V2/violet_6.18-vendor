@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Spectra camera (CAMX kernel side) of violet, built as one module.
+
+CAMERA_ROOT := $(src)
+
+cam_dirs := \
+	cam_cdm cam_core cam_cpas cam_cpas/cpas_top cam_cpas/camss_top \
+	cam_cpas/include cam_fd cam_fd/fd_hw_mgr cam_fd/fd_hw_mgr/fd_hw \
+	cam_icp cam_icp/fw_inc cam_icp/icp_hw/a5_hw cam_icp/icp_hw/bps_hw \
+	cam_icp/icp_hw/icp_hw_mgr cam_icp/icp_hw/icp_hw_mgr/include \
+	cam_icp/icp_hw/include cam_icp/icp_hw/ipe_hw cam_isp \
+	cam_isp/isp_hw_mgr cam_isp/isp_hw_mgr/hw_utils/include \
+	cam_isp/isp_hw_mgr/hw_utils/irq_controller cam_isp/isp_hw_mgr/include \
+	cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw cam_isp/isp_hw_mgr/isp_hw/include \
+	cam_isp/isp_hw_mgr/isp_hw/vfe_hw cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe17x \
+	cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_bus \
+	cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_bus/include \
+	cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top \
+	cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/include \
+	cam_jpeg cam_jpeg/jpeg_hw cam_jpeg/jpeg_hw/include \
+	cam_jpeg/jpeg_hw/jpeg_dma_hw cam_jpeg/jpeg_hw/jpeg_enc_hw \
+	cam_lrme cam_lrme/lrme_hw_mgr cam_lrme/lrme_hw_mgr/lrme_hw cam_req_mgr \
+	cam_sensor_module/cam_actuator cam_sensor_module/cam_cci \
+	cam_sensor_module/cam_csiphy cam_sensor_module/cam_csiphy/include \
+	cam_sensor_module/cam_eeprom cam_sensor_module/cam_flash \
+	cam_sensor_module/cam_res_mgr cam_sensor_module/cam_sensor \
+	cam_sensor_module/cam_sensor_io cam_sensor_module/cam_sensor_utils \
+	cam_smmu cam_sync cam_utils
+
+ccflags-y += -I$(CAMERA_ROOT) $(addprefix -I$(CAMERA_ROOT)/,$(cam_dirs))
+ccflags-y += -I$(CAMERA_ROOT)/include -I$(CAMERA_ROOT)/include/uapi
+# Cross-file helpers are declared in headers the definitions do not include
+ccflags-y += -Wno-missing-prototypes
+# HFI and packet structures end in one element arrays that are written past
+ccflags-y += -fstrict-flex-arrays=0 -Wno-array-bounds
+
+obj-$(CONFIG_SPECTRA_CAMERA) += camera.o
+
+camera-y := camera_main.o
+
+camera-y += \
+	cam_req_mgr/cam_req_mgr_core.o \
+	cam_req_mgr/cam_req_mgr_dev.o \
+	cam_req_mgr/cam_req_mgr_util.o \
+	cam_req_mgr/cam_req_mgr_workq.o \
+	cam_req_mgr/cam_mem_mgr.o \
+	cam_req_mgr/cam_req_mgr_timer.o \
+	cam_req_mgr/cam_req_mgr_debug.o
+
+camera-y += \
+	cam_utils/cam_soc_util.o \
+	cam_utils/cam_io_util.o \
+	cam_utils/cam_packet_util.o \
+	cam_utils/cam_debug_util.o \
+	cam_utils/cam_trace.o \
+	cam_utils/cam_common_util.o \
+	cam_utils/cam_cx_ipeak.o
+
+camera-y += \
+	cam_core/cam_context.o \
+	cam_core/cam_context_utils.o \
+	cam_core/cam_node.o \
+	cam_core/cam_subdev.o
+
+camera-y += \
+	cam_sync/cam_sync.o \
+	cam_sync/cam_sync_util.o
+
+camera-y += cam_smmu/cam_smmu_api.o
+
+camera-y += \
+	cam_cpas/cpas_top/cam_cpastop_hw.o \
+	cam_cpas/camss_top/cam_camsstop_hw.o \
+	cam_cpas/cam_cpas_soc.o \
+	cam_cpas/cam_cpas_intf.o \
+	cam_cpas/cam_cpas_hw.o
+
+camera-y += \
+	cam_cdm/cam_cdm_soc.o \
+	cam_cdm/cam_cdm_util.o \
+	cam_cdm/cam_cdm_intf.o \
+	cam_cdm/cam_cdm_core_common.o \
+	cam_cdm/cam_cdm_virtual_core.o \
+	cam_cdm/cam_cdm_hw_core.o
+
+isp_hw := cam_isp/isp_hw_mgr/isp_hw
+camera-y += \
+	cam_isp/cam_isp_dev.o \
+	cam_isp/cam_isp_context.o \
+	cam_isp/isp_hw_mgr/cam_isp_hw_mgr.o \
+	cam_isp/isp_hw_mgr/cam_ife_hw_mgr.o \
+	cam_isp/isp_hw_mgr/hw_utils/cam_tasklet_util.o \
+	cam_isp/isp_hw_mgr/hw_utils/cam_isp_packet_parser.o \
+	cam_isp/isp_hw_mgr/hw_utils/irq_controller/cam_irq_controller.o \
+	$(isp_hw)/ife_csid_hw/cam_csid_ppi_dev.o \
+	$(isp_hw)/ife_csid_hw/cam_csid_ppi_core.o \
+	$(isp_hw)/ife_csid_hw/cam_csid_ppi170.o \
+	$(isp_hw)/ife_csid_hw/cam_ife_csid_dev.o \
+	$(isp_hw)/ife_csid_hw/cam_ife_csid_soc.o \
+	$(isp_hw)/ife_csid_hw/cam_ife_csid_core.o \
+	$(isp_hw)/ife_csid_hw/cam_ife_csid17x.o \
+	$(isp_hw)/ife_csid_hw/cam_ife_csid_lite17x.o \
+	$(isp_hw)/vfe_hw/cam_vfe_soc.o \
+	$(isp_hw)/vfe_hw/cam_vfe_dev.o \
+	$(isp_hw)/vfe_hw/cam_vfe_core.o \
+	$(isp_hw)/vfe_hw/vfe_bus/cam_vfe_bus.o \
+	$(isp_hw)/vfe_hw/vfe_bus/cam_vfe_bus_ver2.o \
+	$(isp_hw)/vfe_hw/vfe_bus/cam_vfe_bus_rd_ver1.o \
+	$(isp_hw)/vfe_hw/vfe_top/cam_vfe_camif_lite_ver2.o \
+	$(isp_hw)/vfe_hw/vfe_top/cam_vfe_top.o \
+	$(isp_hw)/vfe_hw/vfe_top/cam_vfe_top_ver2.o \
+	$(isp_hw)/vfe_hw/vfe_top/cam_vfe_camif_ver2.o \
+	$(isp_hw)/vfe_hw/vfe_top/cam_vfe_rdi.o \
+	$(isp_hw)/vfe_hw/vfe_top/cam_vfe_fe_ver1.o \
+	$(isp_hw)/vfe_hw/vfe17x/cam_vfe17x.o
+
+sensor := cam_sensor_module
+camera-y += \
+	$(sensor)/cam_res_mgr/cam_res_mgr.o \
+	$(sensor)/cam_sensor_utils/cam_sensor_util.o \
+	$(sensor)/cam_cci/cam_cci_dev.o \
+	$(sensor)/cam_cci/cam_cci_core.o \
+	$(sensor)/cam_cci/cam_cci_soc.o \
+	$(sensor)/cam_sensor_io/cam_sensor_io.o \
+	$(sensor)/cam_sensor_io/cam_sensor_cci_i2c.o \
+	$(sensor)/cam_sensor_io/cam_sensor_qup_i2c.o \
+	$(sensor)/cam_sensor_io/cam_sensor_spi.o \
+	$(sensor)/cam_csiphy/cam_csiphy_soc.o \
+	$(sensor)/cam_csiphy/cam_csiphy_dev.o \
+	$(sensor)/cam_csiphy/cam_csiphy_core.o \
+	$(sensor)/cam_actuator/cam_actuator_dev.o \
+	$(sensor)/cam_actuator/cam_actuator_core.o \
+	$(sensor)/cam_actuator/cam_actuator_soc.o \
+	$(sensor)/cam_sensor/cam_sensor_dev.o \
+	$(sensor)/cam_sensor/cam_sensor_core.o \
+	$(sensor)/cam_sensor/cam_sensor_soc.o \
+	$(sensor)/cam_flash/cam_flash_dev.o \
+	$(sensor)/cam_flash/cam_flash_core.o \
+	$(sensor)/cam_flash/cam_flash_soc.o \
+	$(sensor)/cam_eeprom/cam_eeprom_dev.o \
+	$(sensor)/cam_eeprom/cam_eeprom_core.o \
+	$(sensor)/cam_eeprom/cam_eeprom_soc.o
+
+camera-y += \
+	cam_icp/cam_icp_subdev.o \
+	cam_icp/cam_icp_context.o \
+	cam_icp/hfi.o \
+	cam_icp/icp_hw/icp_hw_mgr/cam_icp_hw_mgr.o \
+	cam_icp/icp_hw/a5_hw/a5_dev.o \
+	cam_icp/icp_hw/a5_hw/a5_core.o \
+	cam_icp/icp_hw/a5_hw/a5_soc.o \
+	cam_icp/icp_hw/ipe_hw/ipe_dev.o \
+	cam_icp/icp_hw/ipe_hw/ipe_core.o \
+	cam_icp/icp_hw/ipe_hw/ipe_soc.o \
+	cam_icp/icp_hw/bps_hw/bps_dev.o \
+	cam_icp/icp_hw/bps_hw/bps_core.o \
+	cam_icp/icp_hw/bps_hw/bps_soc.o
+
+camera-y += \
+	cam_jpeg/cam_jpeg_dev.o \
+	cam_jpeg/cam_jpeg_context.o \
+	cam_jpeg/jpeg_hw/cam_jpeg_hw_mgr.o \
+	cam_jpeg/jpeg_hw/jpeg_enc_hw/jpeg_enc_dev.o \
+	cam_jpeg/jpeg_hw/jpeg_enc_hw/jpeg_enc_core.o \
+	cam_jpeg/jpeg_hw/jpeg_enc_hw/jpeg_enc_soc.o \
+	cam_jpeg/jpeg_hw/jpeg_dma_hw/jpeg_dma_dev.o \
+	cam_jpeg/jpeg_hw/jpeg_dma_hw/jpeg_dma_core.o \
+	cam_jpeg/jpeg_hw/jpeg_dma_hw/jpeg_dma_soc.o
+
+camera-y += \
+	cam_fd/cam_fd_dev.o \
+	cam_fd/cam_fd_context.o \
+	cam_fd/fd_hw_mgr/cam_fd_hw_mgr.o \
+	cam_fd/fd_hw_mgr/fd_hw/cam_fd_hw_dev.o \
+	cam_fd/fd_hw_mgr/fd_hw/cam_fd_hw_core.o \
+	cam_fd/fd_hw_mgr/fd_hw/cam_fd_hw_soc.o
+
+camera-y += \
+	cam_lrme/cam_lrme_dev.o \
+	cam_lrme/cam_lrme_context.o \
+	cam_lrme/lrme_hw_mgr/cam_lrme_hw_mgr.o \
+	cam_lrme/lrme_hw_mgr/lrme_hw/cam_lrme_hw_dev.o \
+	cam_lrme/lrme_hw_mgr/lrme_hw/cam_lrme_hw_core.o \
+	cam_lrme/lrme_hw_mgr/lrme_hw/cam_lrme_hw_soc.o

@@ -21,10 +21,16 @@
 #include <linux/i2c.h>
 #include <linux/spi/spi.h>
 #include <linux/regulator/consumer.h>
-#include <linux/clk/qcom.h>
 #include <linux/debugfs.h>
 
 #include "cam_io_util.h"
+#include "cam_gpio.h"
+
+/* msm clock flags of cam_soc_util_set_clk_flags(), ignored on this kernel */
+#define CLKFLAG_RETAIN_PERIPH		0x00000001
+#define CLKFLAG_NORETAIN_PERIPH		0x00000002
+#define CLKFLAG_RETAIN_MEM		0x00000004
+#define CLKFLAG_NORETAIN_MEM		0x00000008
 
 #define NO_SET_RATE  -1
 #define INIT_RATE    -2
@@ -107,9 +113,9 @@ struct cam_soc_pinctrl_info {
  * @cam_gpio_req_tbl_size:      It is size of requested gpios
  **/
 struct cam_soc_gpio_data {
-	struct gpio *cam_gpio_common_tbl;
+	struct cam_gpio *cam_gpio_common_tbl;
 	uint8_t cam_gpio_common_tbl_size;
-	struct gpio *cam_gpio_req_tbl;
+	struct cam_gpio *cam_gpio_req_tbl;
 	uint8_t cam_gpio_req_tbl_size;
 };
 

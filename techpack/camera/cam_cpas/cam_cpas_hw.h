@@ -16,6 +16,7 @@
 #include "cam_cpas_api.h"
 #include "cam_cpas_hw_intf.h"
 #include "cam_common_util.h"
+#include <linux/interconnect.h>
 
 #define CAM_CPAS_MAX_CLIENTS 30
 #define CAM_CPAS_INFLIGHT_WORKS 5
@@ -115,8 +116,9 @@ struct cam_cpas_client {
  *
  * @src: Bus master/src id
  * @dst: Bus slave/dst id
- * @pdata: Bus pdata information
- * @client_id: Bus client id
+ * @icc_path: Interconnect path the msm-bus name of the node gives
+ * @vectors: Bandwidth of each use case
+ * @client_id: Index of the bus client, for logs
  * @num_usecases: Number of use cases for this client
  * @num_paths: Number of paths for this client
  * @curr_vote_level: current voted index
@@ -126,10 +128,16 @@ struct cam_cpas_client {
  * @name: Name of the bus client
  *
  */
+struct cam_cpas_bus_vector {
+	uint32_t ab;	/* kBps */
+	uint32_t ib;	/* kBps */
+};
+
 struct cam_cpas_bus_client {
 	int src;
 	int dst;
-	struct msm_bus_scale_pdata *pdata;
+	struct icc_path *icc_path;
+	struct cam_cpas_bus_vector *vectors;
 	uint32_t client_id;
 	int num_usecases;
 	int num_paths;

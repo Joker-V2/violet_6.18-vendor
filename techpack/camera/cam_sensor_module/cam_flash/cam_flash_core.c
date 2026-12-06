@@ -1326,7 +1326,7 @@ int cam_flash_pmic_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 		csl_packet->header.request_id <= fctrl->last_flush_req
 		&& fctrl->last_flush_req != 0) {
 		CAM_WARN(CAM_FLASH,
-			"reject request %lld, last request to flush %lld",
+			"reject request %lld, last request to flush %u",
 			csl_packet->header.request_id, fctrl->last_flush_req);
 		rc = -EINVAL;
 		goto rel_pkt_buf;
@@ -1433,7 +1433,7 @@ int cam_flash_pmic_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 		}
 
 		if (cam_mem_put_cpu_buf(cmd_desc->mem_handle))
-			CAM_WARN(CAM_FLASH, "Fail in put buffer: %pK",
+			CAM_WARN(CAM_FLASH, "Fail in put buffer: %dK",
 				cmd_desc->mem_handle);
 		break;
 	}
@@ -1732,7 +1732,7 @@ int cam_flash_pmic_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 	}
 
 	if (cam_mem_put_cpu_buf(config.packet_handle))
-		CAM_WARN(CAM_FLASH, "Failed in put the buffer: 0x%x ",
+		CAM_WARN(CAM_FLASH, "Failed in put the buffer: 0x%llx ",
 			config.packet_handle);
 
 	return 0;
@@ -1743,7 +1743,7 @@ rel_cmd_buf:
 			cmd_desc->mem_handle);
 rel_pkt_buf:
 	if (cam_mem_put_cpu_buf(config.packet_handle))
-		CAM_WARN(CAM_FLASH, "Failed in put the buffer: 0x%x ",
+		CAM_WARN(CAM_FLASH, "Failed in put the buffer: 0x%llx ",
 			config.packet_handle);
 
 	return rc;
@@ -1752,7 +1752,7 @@ rel_pkt_buf:
 int cam_flash_publish_dev_info(struct cam_req_mgr_device_info *info)
 {
 	info->dev_id = CAM_REQ_MGR_DEVICE_FLASH;
-	strlcpy(info->name, CAM_FLASH_NAME, sizeof(info->name));
+	strscpy(info->name, CAM_FLASH_NAME, sizeof(info->name));
 	info->p_delay = CAM_FLASH_PIPELINE_DELAY;
 	info->trigger = CAM_TRIGGER_POINT_SOF;
 	return 0;

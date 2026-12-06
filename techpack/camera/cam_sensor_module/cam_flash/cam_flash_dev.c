@@ -310,14 +310,14 @@ static long cam_flash_subdev_do_ioctl(struct v4l2_subdev *sd,
 }
 #endif
 
-static int cam_flash_platform_remove(struct platform_device *pdev)
+static void cam_flash_platform_remove(struct platform_device *pdev)
 {
 	struct cam_flash_ctrl *fctrl;
 
 	fctrl = platform_get_drvdata(pdev);
 	if (!fctrl) {
 		CAM_ERR(CAM_FLASH, "Flash device is NULL");
-		return 0;
+		return;
 	}
 
 	CAM_INFO(CAM_FLASH, "Platform remove invoked");
@@ -328,18 +328,15 @@ static int cam_flash_platform_remove(struct platform_device *pdev)
 	platform_set_drvdata(pdev, NULL);
 	v4l2_set_subdevdata(&fctrl->v4l2_dev_str.sd, NULL);
 	kfree(fctrl);
-
-	return 0;
 }
 
-static int32_t cam_flash_i2c_driver_remove(struct i2c_client *client)
+static void cam_flash_i2c_driver_remove(struct i2c_client *client)
 {
-	int32_t rc = 0;
 	struct cam_flash_ctrl *fctrl = i2c_get_clientdata(client);
 	/* Handle I2C Devices */
 	if (!fctrl) {
 		CAM_ERR(CAM_FLASH, "Flash device is NULL");
-		return -EINVAL;
+		return;
 	}
 
 	CAM_INFO(CAM_FLASH, "i2c driver remove invoked");
@@ -347,7 +344,6 @@ static int32_t cam_flash_i2c_driver_remove(struct i2c_client *client)
 	kfree(fctrl->i2c_data.per_frame);
 	fctrl->i2c_data.per_frame = NULL;
 	kfree(fctrl);
-	return rc;
 }
 
 static int cam_flash_subdev_close(struct v4l2_subdev *sd,
@@ -387,7 +383,7 @@ static int cam_flash_init_subdev(struct cam_flash_ctrl *fctrl)
 {
 	int rc = 0;
 
-	strlcpy(fctrl->device_name, CAM_FLASH_NAME,
+	strscpy(fctrl->device_name, CAM_FLASH_NAME,
 		sizeof(fctrl->device_name));
 	fctrl->v4l2_dev_str.internal_ops =
 		&cam_flash_internal_ops;
@@ -518,9 +514,10 @@ free_resource:
 	return rc;
 }
 
-static int32_t cam_flash_i2c_driver_probe(struct i2c_client *client,
-	const struct i2c_device_id *id)
+static int32_t cam_flash_i2c_driver_probe(struct i2c_client *client)
 {
+	const struct i2c_device_id *id = i2c_client_get_device_id(client);
+
 	int32_t rc = 0, i = 0;
 	struct cam_flash_ctrl *fctrl;
 
@@ -625,7 +622,7 @@ static struct i2c_driver cam_flash_i2c_driver = {
 	},
 };
 
-static int32_t __init cam_flash_init_module(void)
+int32_t cam_flash_init_module(void)
 {
 	int32_t rc = 0;
 
@@ -641,13 +638,11 @@ static int32_t __init cam_flash_init_module(void)
 	return rc;
 }
 
-static void __exit cam_flash_exit_module(void)
+void cam_flash_exit_module(void)
 {
 	platform_driver_unregister(&cam_flash_platform_driver);
 	i2c_del_driver(&cam_flash_i2c_driver);
 }
 
-module_init(cam_flash_init_module);
-module_exit(cam_flash_exit_module);
 MODULE_DESCRIPTION("CAM FLASH");
 MODULE_LICENSE("GPL v2");

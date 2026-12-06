@@ -14,7 +14,6 @@
 #include <linux/string.h>
 #include <linux/uaccess.h>
 #include <linux/debugfs.h>
-#include <soc/qcom/scm.h>
 #include <uapi/media/cam_isp.h>
 #include "cam_smmu_api.h"
 #include "cam_req_mgr_workq.h"
@@ -59,26 +58,20 @@ static struct cam_ife_hw_mgr g_ife_hw_mgr;
 static int cam_ife_notify_safe_lut_scm(bool safe_trigger)
 {
 	uint32_t camera_hw_version, rc = 0;
-	struct scm_desc desc = {0};
 
+	/*
+	 * Only Titan 170/175 need the TrustZone safe LUT call, which this
+	 * kernel cannot make. SM6150 has Titan 150.
+	 */
 	rc = cam_cpas_get_cpas_hw_version(&camera_hw_version);
 	if (!rc) {
 		switch (camera_hw_version) {
 		case CAM_CPAS_TITAN_170_V100:
 		case CAM_CPAS_TITAN_170_V110:
 		case CAM_CPAS_TITAN_175_V100:
-
-			desc.arginfo = SCM_ARGS(2, SCM_VAL, SCM_VAL);
-			desc.args[0] = SMMU_SE_IFE;
-			desc.args[1] = safe_trigger;
-
-			CAM_DBG(CAM_ISP, "Safe scm call %d", safe_trigger);
-			if (scm_call2(SCM_SIP_FNID(TZ_SVC_SMMU_PROGRAM,
-					TZ_SAFE_SYSCALL_ID), &desc)) {
-				CAM_ERR(CAM_ISP,
-					"scm call to Enable Safe failed");
-				rc = -EINVAL;
-			}
+			CAM_ERR(CAM_ISP, "No safe LUT call for Titan 0x%x",
+				camera_hw_version);
+			rc = -EOPNOTSUPP;
 			break;
 		default:
 			break;
@@ -3936,7 +3929,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 
 		if (blob_size < (sizeof(uint32_t) * 2 + hfr_config->num_ports *
 			sizeof(struct cam_isp_port_hfr_config))) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size, sizeof(uint32_t) * 2 +
 				sizeof(struct cam_isp_port_hfr_config) *
 				hfr_config->num_ports);
@@ -3967,7 +3960,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 
 		if (blob_size < (sizeof(uint32_t) * 2 + sizeof(uint64_t) *
 			(clock_config->num_rdi + 2))) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size,
 				sizeof(uint32_t) * 2 + sizeof(uint64_t) *
 				(clock_config->num_rdi + 2));
@@ -3999,7 +3992,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 
 		if (blob_size < (sizeof(uint32_t) * 2 + (bw_config->num_rdi + 2)
 			* sizeof(struct cam_isp_bw_vote))) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size,
 				sizeof(uint32_t) * 2 + (bw_config->num_rdi + 2)
 				* sizeof(struct cam_isp_bw_vote));
@@ -4044,7 +4037,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 		if (blob_size < (sizeof(uint32_t) * 2
 			+ (bw_config_ab->num_rdi + 2)
 			* sizeof(struct cam_isp_bw_vote))) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size,
 				sizeof(uint32_t) * 2
 				+ (bw_config_ab->num_rdi + 2)
@@ -4087,7 +4080,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 
 		if (blob_size < (sizeof(uint32_t) * 2 + ubwc_config->num_ports *
 			sizeof(struct cam_ubwc_plane_cfg_v1) * 2)) {
-			CAM_ERR(CAM_ISP, "Invalid blob_size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob_size %u expected %lu",
 				blob_size,
 				sizeof(uint32_t) * 2 + ubwc_config->num_ports *
 				sizeof(struct cam_ubwc_plane_cfg_v1) * 2);
@@ -4104,7 +4097,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 		struct cam_isp_csid_clock_config    *clock_config;
 
 		if (blob_size < sizeof(struct cam_isp_csid_clock_config)) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size,
 				sizeof(struct cam_isp_csid_clock_config));
 			return -EINVAL;
@@ -4122,7 +4115,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 		struct cam_fe_config *fe_config;
 
 		if (blob_size < sizeof(struct cam_fe_config)) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size, sizeof(struct cam_fe_config));
 			return -EINVAL;
 		}
@@ -4140,7 +4133,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 			(struct cam_isp_init_frame_drop_config *)blob_data;
 
 		if (blob_size < sizeof(struct cam_isp_init_frame_drop_config)) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size,
 				sizeof(struct cam_isp_init_frame_drop_config));
 			return -EINVAL;
@@ -4155,7 +4148,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 		struct cam_isp_sensor_config *csid_dim_config;
 
 		if (blob_size < sizeof(struct cam_isp_sensor_config)) {
-			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu",
 				blob_size,
 				sizeof(struct cam_isp_sensor_config));
 			return -EINVAL;
@@ -4176,7 +4169,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 		struct cam_isp_prepare_hw_update_data   *prepare_hw_data;
 
 		if (blob_size < sizeof(struct cam_fps_config)) {
-			CAM_ERR(CAM_ISP, "Invalid fps blob size %u expected %u",
+			CAM_ERR(CAM_ISP, "Invalid fps blob size %u expected %lu",
 				blob_size, sizeof(struct cam_fps_config));
 			return -EINVAL;
 		}
@@ -5985,21 +5978,15 @@ static int cam_ife_hw_mgr_debug_register(void)
 		goto err;
 	}
 
-	if (!debugfs_create_u32("enable_recovery",
+	debugfs_create_u32("enable_recovery",
 		0644,
 		g_ife_hw_mgr.debug_cfg.dentry,
-		&g_ife_hw_mgr.debug_cfg.enable_recovery)) {
-		CAM_ERR(CAM_ISP, "failed to create enable_recovery");
-		goto err;
-	}
+		&g_ife_hw_mgr.debug_cfg.enable_recovery);
 
-	if (!debugfs_create_u32("enable_reg_dump",
+	debugfs_create_u32("enable_reg_dump",
 		0644,
 		g_ife_hw_mgr.debug_cfg.dentry,
-		&g_ife_hw_mgr.debug_cfg.enable_reg_dump)) {
-		CAM_ERR(CAM_ISP, "failed to create enable_reg_dump");
-		goto err;
-	}
+		&g_ife_hw_mgr.debug_cfg.enable_reg_dump);
 
 	if (!debugfs_create_file("ife_camif_debug",
 		0644,

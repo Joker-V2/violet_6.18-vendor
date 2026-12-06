@@ -11,6 +11,8 @@
  * GNU General Public License for more details.
  */
 
+#include <linux/pinctrl/consumer.h>
+#include <linux/vmalloc.h>
 #include <linux/kernel.h>
 #include "cam_sensor_util.h"
 #include <cam_mem_mgr.h>
@@ -794,7 +796,7 @@ int cam_sensor_util_request_gpio_table(
 	uint8_t size = 0;
 	struct cam_soc_gpio_data *gpio_conf =
 			soc_info->gpio_data;
-	struct gpio *gpio_tbl = NULL;
+	struct cam_gpio *gpio_tbl = NULL;
 
 	if (!gpio_conf) {
 		CAM_INFO(CAM_SENSOR, "No GPIO data");

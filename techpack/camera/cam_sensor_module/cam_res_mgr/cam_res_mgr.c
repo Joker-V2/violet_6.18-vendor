@@ -10,6 +10,7 @@
  * GNU General Public License for more details.
  */
 
+#include <linux/pinctrl/consumer.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -543,7 +544,7 @@ static void cam_res_mgr_gpio_free(struct device *dev, uint gpio)
 }
 
 void cam_res_mgr_gpio_free_arry(struct device *dev,
-		const struct gpio *array, size_t num)
+		const struct cam_gpio *array, size_t num)
 {
 	while (num--)
 		cam_res_mgr_gpio_free(dev, (array[num]).gpio);
@@ -702,15 +703,13 @@ static int cam_res_mgr_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int cam_res_mgr_remove(struct platform_device *pdev)
+static void cam_res_mgr_remove(struct platform_device *pdev)
 {
 	if (cam_res) {
 		cam_res_mgr_free_res();
 		kfree(cam_res);
 		cam_res = NULL;
 	}
-
-	return 0;
 }
 
 static const struct of_device_id cam_res_mgr_dt_match[] = {
@@ -730,17 +729,15 @@ static struct platform_driver cam_res_mgr_driver = {
 	},
 };
 
-static int __init cam_res_mgr_init(void)
+int cam_res_mgr_init(void)
 {
 	return platform_driver_register(&cam_res_mgr_driver);
 }
 
-static void __exit cam_res_mgr_exit(void)
+void cam_res_mgr_exit(void)
 {
 	platform_driver_unregister(&cam_res_mgr_driver);
 }
 
-module_init(cam_res_mgr_init);
-module_exit(cam_res_mgr_exit);
 MODULE_DESCRIPTION("Camera resource manager driver");
 MODULE_LICENSE("GPL v2");

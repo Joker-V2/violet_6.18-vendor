@@ -15,9 +15,23 @@
 #include <linux/slab.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
-#include <soc/qcom/cx_ipeak.h>
 #include "cam_soc_util.h"
 #include "cam_debug_util.h"
+
+/* No CX iPeak driver on this kernel: registration always fails */
+struct cx_ipeak_client;
+
+static inline struct cx_ipeak_client *cx_ipeak_register(
+	struct device_node *np, const char *name)
+{
+	return NULL;
+}
+
+static inline int cx_ipeak_update(struct cx_ipeak_client *client,
+	bool vote)
+{
+	return 0;
+}
 
 static struct cx_ipeak_client *cam_cx_ipeak;
 static int cx_ipeak_level = CAM_NOMINAL_VOTE;

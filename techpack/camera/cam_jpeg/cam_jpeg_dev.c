@@ -14,7 +14,6 @@
 #include <linux/io.h>
 #include <linux/of.h>
 #include <linux/module.h>
-#include <linux/ion.h>
 #include <linux/kernel.h>
 
 #include "cam_node.h"
@@ -100,7 +99,7 @@ static const struct v4l2_subdev_internal_ops cam_jpeg_subdev_internal_ops = {
 	.open = cam_jpeg_subdev_open,
 };
 
-static int cam_jpeg_dev_remove(struct platform_device *pdev)
+static void cam_jpeg_dev_remove(struct platform_device *pdev)
 {
 	int rc;
 	int i;
@@ -115,8 +114,6 @@ static int cam_jpeg_dev_remove(struct platform_device *pdev)
 	rc = cam_subdev_remove(&g_jpeg_dev.sd);
 	if (rc)
 		CAM_ERR(CAM_JPEG, "Unregister failed %d", rc);
-
-	return rc;
 }
 
 static int cam_jpeg_dev_probe(struct platform_device *pdev)
@@ -193,17 +190,15 @@ static struct platform_driver jpeg_driver = {
 	},
 };
 
-static int __init cam_jpeg_dev_init_module(void)
+int cam_jpeg_dev_init_module(void)
 {
 	return platform_driver_register(&jpeg_driver);
 }
 
-static void __exit cam_jpeg_dev_exit_module(void)
+void cam_jpeg_dev_exit_module(void)
 {
 	platform_driver_unregister(&jpeg_driver);
 }
 
-module_init(cam_jpeg_dev_init_module);
-module_exit(cam_jpeg_dev_exit_module);
 MODULE_DESCRIPTION("MSM JPEG driver");
 MODULE_LICENSE("GPL v2");

@@ -13,8 +13,6 @@
 #ifndef _CAM_CX_IPEAK_H_
 #define _CAM_CX_IPEAK_H_
 
-#include <linux/clk/qcom.h>
-#include <soc/qcom/cx_ipeak.h>
 #include "cam_io_util.h"
 
 int cam_cx_ipeak_register_cx_ipeak(struct cam_hw_soc_info *soc_info);

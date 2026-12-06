@@ -68,10 +68,11 @@ static int cam_ois_get_dt_data(struct cam_ois_ctrl_t *o_ctrl)
 	for (i = 0; i < soc_info->num_clk; i++) {
 		soc_info->clk[i] = devm_clk_get(soc_info->dev,
 			soc_info->clk_name[i]);
-		if (!soc_info->clk[i]) {
-			CAM_ERR(CAM_SENSOR, "get failed for %s",
-				soc_info->clk_name[i]);
-			rc = -ENOENT;
+		if (IS_ERR(soc_info->clk[i])) {
+			rc = PTR_ERR(soc_info->clk[i]);
+			soc_info->clk[i] = NULL;
+			CAM_ERR(CAM_SENSOR, "get failed for %s: %d",
+				soc_info->clk_name[i], rc);
 			return rc;
 		}
 	}

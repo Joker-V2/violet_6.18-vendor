@@ -105,6 +105,18 @@ static void cam_set_addr(uint32_t addr, uint8_t addr_len,
  * @data will be ignored, and read results will be in @rx.
  * @tx, @rx also can be used for repeated transfers to improve performance.
  */
+/* Transfer buffers: these came from the device CMA area before */
+static struct page *cam_spi_alloc_pages(size_t count)
+{
+	return alloc_pages(GFP_KERNEL, get_order(count << PAGE_SHIFT));
+}
+
+static void cam_spi_free_pages(struct page *page, size_t count)
+{
+	if (page)
+		__free_pages(page, get_order(count << PAGE_SHIFT));
+}
+
 static int32_t cam_spi_tx_helper(struct camera_io_master *client,
 	struct cam_camera_spi_inst *inst, uint32_t addr, uint8_t *data,
 	enum camera_sensor_i2c_type addr_type,
@@ -132,8 +144,7 @@ static int32_t cam_spi_tx_helper(struct camera_io_master *client,
 		ctx = tx;
 	} else {
 		txr = PAGE_ALIGN(len) >> PAGE_SHIFT;
-		page_tx = cma_alloc(dev_get_cma_area(dev),
-			txr, 0, GFP_KERNEL);
+		page_tx = cam_spi_alloc_pages(txr);
 		if (!page_tx)
 			return -ENOMEM;
 
@@ -145,12 +156,10 @@ static int32_t cam_spi_tx_helper(struct camera_io_master *client,
 			crx = rx;
 		} else {
 			rxr = PAGE_ALIGN(len) >> PAGE_SHIFT;
-			page_rx = cma_alloc(dev_get_cma_area(dev),
-				rxr, 0, GFP_KERNEL);
+			page_rx = cam_spi_alloc_pages(rxr);
 			if (!page_rx) {
 				if (!tx)
-					cma_release(dev_get_cma_area(dev),
-						page_tx, txr);
+					cam_spi_free_pages(page_tx, txr);
 
 				return -ENOMEM;
 			}
@@ -175,9 +184,9 @@ static int32_t cam_spi_tx_helper(struct camera_io_master *client,
 
 out:
 	if (!tx)
-		cma_release(dev_get_cma_area(dev), page_tx, txr);
+		cam_spi_free_pages(page_tx, txr);
 	if (!rx)
-		cma_release(dev_get_cma_area(dev), page_rx, rxr);
+		cam_spi_free_pages(page_rx, rxr);
 	return rc;
 }
 

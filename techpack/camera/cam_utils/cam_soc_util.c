@@ -10,6 +10,7 @@
  * GNU General Public License for more details.
  */
 
+#include <linux/pinctrl/consumer.h>
 #include <linux/of.h>
 #include <linux/clk.h>
 #include <linux/slab.h>
@@ -372,7 +373,8 @@ int cam_soc_util_set_clk_flags(struct cam_hw_soc_info *soc_info,
 		return -EINVAL;
 	}
 
-	return clk_set_flags(soc_info->clk[clk_index], flags);
+	/* Common clock framework has no memory retention control */
+	return 0;
 }
 
 /**
@@ -891,7 +893,7 @@ static int cam_soc_util_get_dt_gpio_req_tbl(struct device_node *of_node,
 	if (!val_array)
 		return -ENOMEM;
 
-	gconf->cam_gpio_req_tbl = kcalloc(count, sizeof(struct gpio),
+	gconf->cam_gpio_req_tbl = kcalloc(count, sizeof(struct cam_gpio),
 		GFP_KERNEL);
 	if (!gconf->cam_gpio_req_tbl) {
 		rc = -ENOMEM;
@@ -975,7 +977,8 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 		return -EINVAL;
 	}
 
-	gpio_array_size = of_gpio_count(of_node);
+	gpio_array_size = of_count_phandle_with_args(of_node, "gpios",
+		"#gpio-cells");
 
 	if (gpio_array_size <= 0)
 		return 0;
@@ -987,7 +990,7 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 		goto free_gpio_conf;
 
 	for (i = 0; i < gpio_array_size; i++) {
-		gpio_array[i] = of_get_gpio(of_node, i);
+		gpio_array[i] = of_get_named_gpio(of_node, "gpios", i);
 		CAM_DBG(CAM_UTIL, "gpio_array[%d] = %d", i, gpio_array[i]);
 	}
 
@@ -1003,7 +1006,7 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 	}
 
 	gconf->cam_gpio_common_tbl = kcalloc(gpio_array_size,
-				sizeof(struct gpio), GFP_KERNEL);
+				sizeof(struct cam_gpio), GFP_KERNEL);
 	if (!gconf->cam_gpio_common_tbl) {
 		rc = -ENOMEM;
 		goto free_gpio_array;
@@ -1034,7 +1037,7 @@ static int cam_soc_util_request_gpio_table(
 	uint8_t size = 0;
 	struct cam_soc_gpio_data *gpio_conf =
 			soc_info->gpio_data;
-	struct gpio *gpio_tbl = NULL;
+	struct cam_gpio *gpio_tbl = NULL;
 
 
 	if (!gpio_conf) {
@@ -1072,7 +1075,8 @@ static int cam_soc_util_request_gpio_table(
 			}
 		}
 	} else {
-		gpio_free_array(gpio_tbl, size);
+		for (i = 0; i < size; i++)
+			gpio_free(gpio_tbl[i].gpio);
 	}
 
 	return rc;
@@ -1210,14 +1214,22 @@ int cam_soc_util_get_dt_properties(struct cam_hw_soc_info *soc_info)
 			soc_info->dev_name);
 		rc = 0;
 	} else {
-		soc_info->irq_line =
-			platform_get_resource_byname(soc_info->pdev,
-			IORESOURCE_IRQ, soc_info->irq_name);
-		if (!soc_info->irq_line) {
-			CAM_ERR(CAM_UTIL, "no irq resource");
-			rc = -ENODEV;
-			return rc;
-		}
+		struct resource *irq_res;
+		int irq;
+
+		/* OF no longer adds IRQ resources to platform devices */
+		irq = platform_get_irq_byname(soc_info->pdev,
+			soc_info->irq_name);
+		if (irq < 0)
+			return irq;
+
+		irq_res = devm_kzalloc(&soc_info->pdev->dev, sizeof(*irq_res),
+			GFP_KERNEL);
+		if (!irq_res)
+			return -ENOMEM;
+
+		*irq_res = DEFINE_RES_IRQ_NAMED(irq, soc_info->irq_name);
+		soc_info->irq_line = irq_res;
 	}
 
 	rc = cam_soc_util_get_dt_regulator_info(soc_info);
@@ -1511,10 +1523,12 @@ int cam_soc_util_request_platform_resource(
 	for (i = 0; i < soc_info->num_clk; i++) {
 		soc_info->clk[i] = clk_get(soc_info->dev,
 			soc_info->clk_name[i]);
-		if (!soc_info->clk[i]) {
-			CAM_ERR(CAM_UTIL, "get failed for %s",
-				soc_info->clk_name[i]);
-			rc = -ENOENT;
+		if (IS_ERR_OR_NULL(soc_info->clk[i])) {
+			rc = soc_info->clk[i] ? PTR_ERR(soc_info->clk[i]) :
+				-ENOENT;
+			soc_info->clk[i] = NULL;
+			CAM_ERR(CAM_UTIL, "get failed for %s: %d",
+				soc_info->clk_name[i], rc);
 			goto put_clk;
 		}
 	}

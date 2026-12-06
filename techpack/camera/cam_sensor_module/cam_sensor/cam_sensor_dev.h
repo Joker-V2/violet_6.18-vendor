@@ -19,7 +19,6 @@
 #include <linux/of.h>
 #include <linux/module.h>
 #include <linux/irqreturn.h>
-#include <linux/ion.h>
 #include <linux/iommu.h>
 #include <linux/timer.h>
 #include <linux/kernel.h>
@@ -37,8 +36,12 @@
 #define NUM_MASTERS 2
 #define NUM_QUEUES 2
 
+#ifndef TRUE
 #define TRUE  1
+#endif
+#ifndef FALSE
 #define FALSE 0
+#endif
 
 #undef CDBG
 #ifdef CAM_SENSOR_DEBUG

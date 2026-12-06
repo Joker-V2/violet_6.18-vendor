@@ -21,7 +21,6 @@
 #include <linux/of.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
-#include <linux/leds-qpnp-flash.h>
 #include <media/v4l2-subdev.h>
 #include <media/v4l2-ioctl.h>
 #include <media/v4l2-event.h>
@@ -37,6 +36,25 @@
 #include "cam_sensor_io.h"
 #include "cam_flash_core.h"
 #include "cam_context.h"
+
+/* Options of the qpnp-flash-led-v2 and WLED flash prepare calls */
+#define ENABLE_REGULATOR		BIT(0)
+#define DISABLE_REGULATOR		BIT(1)
+#define QUERY_MAX_CURRENT		BIT(2)
+#define QUERY_MAX_AVAIL_CURRENT		BIT(3)
+
+/* Neither flash LED driver exists on this kernel */
+static inline int qpnp_flash_led_prepare(struct led_trigger *trig,
+	int options, int *max_current)
+{
+	return -ENODEV;
+}
+
+static inline int wled_flash_led_prepare(struct led_trigger *trig,
+	int options, int *max_current)
+{
+	return -ENODEV;
+}
 
 #define CAMX_FLASH_DEV_NAME "cam-flash-dev"
 

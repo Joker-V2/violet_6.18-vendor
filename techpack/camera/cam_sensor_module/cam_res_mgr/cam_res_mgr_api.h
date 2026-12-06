@@ -14,6 +14,7 @@
 #define __CAM_RES_MGR_API_H__
 
 #include <linux/leds.h>
+#include "cam_gpio.h"
 
 /**
  * @brief: Register the led trigger
@@ -119,7 +120,7 @@ int cam_res_mgr_gpio_request(struct device *dev, unsigned int gpio,
  * @return Status of operation. Negative in case of error. Zero otherwise.
  */
 void cam_res_mgr_gpio_free_arry(struct device *dev,
-	const struct gpio *array, size_t num);
+	const struct cam_gpio *array, size_t num);
 
 /**
  * @brief: Set GPIO power level

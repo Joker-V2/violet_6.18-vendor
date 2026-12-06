@@ -21,7 +21,6 @@
 #include <linux/of_platform.h>
 #include <linux/module.h>
 #include <linux/irqreturn.h>
-#include <linux/ion.h>
 #include <linux/iommu.h>
 #include <linux/timer.h>
 #include <linux/kernel.h>
@@ -51,8 +50,12 @@
 #define NUM_MASTERS 2
 #define NUM_QUEUES 2
 
+#ifndef TRUE
 #define TRUE  1
+#endif
+#ifndef FALSE
 #define FALSE 0
+#endif
 
 #define CCI_PINCTRL_STATE_DEFAULT "cci_default"
 #define CCI_PINCTRL_STATE_SLEEP "cci_suspend"
@@ -307,7 +310,7 @@ struct cci_write_async {
 
 irqreturn_t cam_cci_irq(int irq_num, void *data);
 
-#ifdef CONFIG_SPECTRA_CAMERA
+#if IS_ENABLED(CONFIG_SPECTRA_CAMERA)
 extern struct v4l2_subdev *cam_cci_get_subdev(int cci_dev_index);
 #else
 static inline struct v4l2_subdev *cam_cci_get_subdev(int cci_dev_index)
