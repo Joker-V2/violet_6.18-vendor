@@ -632,6 +632,8 @@ static int sde_rotator_s_ctrl(struct v4l2_ctrl *ctrl)
 
 	SDEDEV_DBG(rot_dev->dev, "set %s:%d s:%d\n", ctrl->name, ctrl->val,
 			ctx->session_id);
+	pr_info_ratelimited("violet_dbg: rot s:%d %s=%d\n", ctx->session_id,
+			ctrl->name, ctrl->val);
 
 	sde_rot_mgr_lock(rot_dev->mgr);
 
@@ -1868,6 +1870,13 @@ static int sde_rotator_open(struct file *file)
 		ret = PTR_ERR(ctx);
 	}
 
+	if (ret)
+		pr_info("violet_dbg: rot open by %s failed %d\n",
+			current->comm, ret);
+	else
+		pr_info("violet_dbg: rot open s:%d by %s\n",
+			ctx->session_id, current->comm);
+
 	return ret;
 }
 
@@ -1879,6 +1888,8 @@ static int sde_rotator_release(struct file *file)
 {
 	struct sde_rotator_ctx *ctx =
 			sde_rotator_ctx_from_fh(file->private_data);
+
+	pr_info("violet_dbg: rot close s:%d\n", ctx->session_id);
 
 	return sde_rotator_ctx_release(ctx, file);
 }
@@ -2180,6 +2191,9 @@ static int sde_rotator_s_fmt_vid_cap(struct file *file,
 		f->fmt.pix.pixelformat,
 		f->fmt.pix.field,
 		f->fmt.pix.width, f->fmt.pix.height);
+	pr_info_ratelimited("violet_dbg: rot s:%d fmt t:%d %.4s %ux%u\n",
+		ctx->session_id, f->type, (char *)&f->fmt.pix.pixelformat,
+		f->fmt.pix.width, f->fmt.pix.height);
 
 	return 0;
 }
@@ -2214,6 +2228,9 @@ static int sde_rotator_s_fmt_vid_out(struct file *file,
 		ctx->session_id, f->type,
 		f->fmt.pix.pixelformat,
 		f->fmt.pix.field,
+		f->fmt.pix.width, f->fmt.pix.height);
+	pr_info_ratelimited("violet_dbg: rot s:%d fmt t:%d %.4s %ux%u\n",
+		ctx->session_id, f->type, (char *)&f->fmt.pix.pixelformat,
 		f->fmt.pix.width, f->fmt.pix.height);
 
 	return 0;
@@ -3493,6 +3510,8 @@ static int sde_rotator_probe(struct platform_device *pdev)
 
 	rot_dev->vdev = vdev;
 	video_set_drvdata(rot_dev->vdev, rot_dev);
+	pr_info("violet_dbg: rot registered as %s\n",
+		video_device_node_name(vdev));
 
 	rot_dev->debugfs_root = sde_rotator_create_debugfs(rot_dev);
 

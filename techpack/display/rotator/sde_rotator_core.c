@@ -2730,6 +2730,8 @@ static ssize_t caps_show(struct device *dev,
 	if (!mgr)
 		return cnt;
 
+	pr_info("violet_dbg: rot caps read by %s\n", current->comm);
+
 #define SPRINT(fmt, ...) \
 		(cnt += scnprintf(buf + cnt, len - cnt, fmt, ##__VA_ARGS__))
 
