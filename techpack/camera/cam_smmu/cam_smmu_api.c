@@ -1231,6 +1231,9 @@ int cam_smmu_alloc_firmware(int32_t smmu_hdl,
 			icp_fw.fw_kva, (void *)icp_fw.fw_dma_hdl);
 	}
 
+	/* dma_alloc_coherent() handed this out zeroed: .bss relies on it */
+	memset_io((void __iomem *)icp_fw.fw_kva, 0, firmware_len);
+
 	domain = iommu_cb_set.cb_info[idx].domain;
 	rc = iommu_map(domain,
 		firmware_start,
@@ -1627,7 +1630,9 @@ int cam_smmu_reserve_sec_heap(int32_t smmu_hdl,
 	}
 
 	secheap_buf = &iommu_cb_set.cb_info[idx].secheap_buf;
+	/* Our own reference: release drops it, the caller keeps theirs */
 	secheap_buf->buf = buf;
+	get_dma_buf(buf);
 	secheap_buf->attach = dma_buf_attach(secheap_buf->buf,
 		cam_smmu_dma_dev);
 	if (IS_ERR_OR_NULL(secheap_buf->attach)) {
