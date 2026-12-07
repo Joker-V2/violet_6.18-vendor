@@ -43,11 +43,19 @@
 #define QUERY_MAX_CURRENT		BIT(2)
 #define QUERY_MAX_AVAIL_CURRENT		BIT(3)
 
-/* Neither flash LED driver exists on this kernel */
+/*
+ * pm6150l's flash LEDs are run by leds-qcom-flash, bound to the triggers
+ * this driver fires. There is no regulator to prepare here, so report the
+ * per-channel flash limit to current queries.
+ */
 static inline int qpnp_flash_led_prepare(struct led_trigger *trig,
 	int options, int *max_current)
 {
-	return -ENODEV;
+	if ((options & (QUERY_MAX_CURRENT | QUERY_MAX_AVAIL_CURRENT)) &&
+		max_current)
+		*max_current = 1500;
+
+	return 0;
 }
 
 static inline int wled_flash_led_prepare(struct led_trigger *trig,
