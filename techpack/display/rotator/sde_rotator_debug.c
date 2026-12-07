@@ -22,7 +22,7 @@
 #else
 #define SDE_EVTLOG_DEFAULT_ENABLE 0
 #endif /* CONFIG_MSM_SDE_ROTATOR_EVTLOG_DEBUG */
-#define SDE_EVTLOG_DEFAULT_PANIC 1
+#define SDE_EVTLOG_DEFAULT_PANIC 0
 #define SDE_EVTLOG_DEFAULT_REGDUMP SDE_ROT_DBG_DUMP_IN_MEM
 #define SDE_EVTLOG_DEFAULT_VBIF_DBGBUSDUMP SDE_ROT_DBG_DUMP_IN_MEM
 #define SDE_EVTLOG_DEFAULT_ROT_DBGBUSDUMP SDE_ROT_DBG_DUMP_IN_MEM
@@ -602,7 +602,7 @@ static void sde_rot_evtlog_dump_helper(bool dead, const char *panic_name,
 	if (dump_rot)
 		sde_rot_dump_reg_all();
 
-	if (dead)
+	if (dead && sde_rot_dbg_evtlog.panic_on_err)
 		panic(panic_name);
 }
 
