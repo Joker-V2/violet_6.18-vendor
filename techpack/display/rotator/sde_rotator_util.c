@@ -25,11 +25,15 @@
 #include <linux/module.h>
 #include <media/mmm_color_fmt.h>
 #include <linux/videodev2.h>
-#include <linux/ion.h>
 
 #include "sde_rotator_util.h"
 #include "sde_rotator_smmu.h"
 #include "sde_rotator_debug.h"
+
+/* The ION flag of cached buffers, which the heaps report through get_flags */
+#ifndef ION_FLAG_CACHED
+#define ION_FLAG_CACHED 1
+#endif
 
 #define Y_TILEWIDTH     48
 #define Y_TILEHEIGHT    4
@@ -799,7 +803,7 @@ static int sde_mdp_put_img(struct sde_mdp_img_data *data, bool rotator,
 		if (!data->skip_detach) {
 			data->srcp_attachment->dma_map_attrs |=
 				DMA_ATTR_DELAYED_UNMAP;
-			dma_buf_unmap_attachment(data->srcp_attachment,
+			dma_buf_unmap_attachment_unlocked(data->srcp_attachment,
 				data->srcp_table, dir);
 			dma_buf_detach(data->srcp_dma_buf,
 					data->srcp_attachment);
@@ -920,7 +924,7 @@ static int sde_mdp_map_buffer(struct sde_mdp_img_data *data, bool rotator,
 			}
 		}
 
-		sgt = dma_buf_map_attachment(
+		sgt = dma_buf_map_attachment_unlocked(
 				data->srcp_attachment, dir);
 		if (IS_ERR_OR_NULL(sgt) ||
 				IS_ERR_OR_NULL(sgt->sgl)) {
@@ -985,7 +989,8 @@ static int sde_mdp_map_buffer(struct sde_mdp_img_data *data, bool rotator,
 	return ret;
 
 err_unmap:
-	dma_buf_unmap_attachment(data->srcp_attachment, data->srcp_table, dir);
+	dma_buf_unmap_attachment_unlocked(data->srcp_attachment, data->srcp_table,
+			dir);
 err_detach:
 	dma_buf_detach(data->srcp_dma_buf, data->srcp_attachment);
 	if (!(data->flags & SDE_ROT_EXT_DMA_BUF)) {
@@ -1217,5 +1222,5 @@ struct dma_buf *sde_rot_get_dmabuf(struct sde_mdp_img_data *data)
 }
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 #endif
