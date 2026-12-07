@@ -12,6 +12,8 @@
  */
 
 #include <linux/module.h>
+#include <linux/led-class-flash.h>
+#include <linux/rculist.h>
 
 #include "cam_sensor_cmn_header.h"
 #include "cam_flash_core.h"
@@ -421,6 +423,61 @@ end:
 	return rc;
 }
 
+/*
+ * leds-qcom-flash registers the PMIC LEDs as flash class devices, which the
+ * torch triggers drive. No LED follows the flash triggers, so a flash is
+ * strobed on the LED behind the torch trigger of the same channel.
+ */
+static struct led_classdev *cam_flash_trigger_led(struct led_trigger *trig)
+{
+	struct led_classdev *led_cdev, *found = NULL;
+
+	if (!trig)
+		return NULL;
+
+	rcu_read_lock();
+	list_for_each_entry_rcu(led_cdev, &trig->led_cdevs, trig_list) {
+		if (led_cdev->flags & LED_DEV_CAP_FLASH) {
+			found = led_cdev;
+			break;
+		}
+	}
+	rcu_read_unlock();
+
+	return found;
+}
+
+static int cam_flash_strobe(struct cam_flash_ctrl *flash_ctrl, int i,
+	uint32_t curr_ma, bool on)
+{
+	struct led_classdev_flash *fled_cdev;
+	struct led_classdev *led_cdev;
+	int rc;
+
+	if (i >= flash_ctrl->torch_num_sources)
+		return -ENODEV;
+
+	led_cdev = cam_flash_trigger_led(flash_ctrl->torch_trigger[i]);
+	if (!led_cdev)
+		return -ENODEV;
+
+	fled_cdev = lcdev_to_flcdev(led_cdev);
+
+	/* The triggers set the torch from a work item, let it land first */
+	flush_work(&led_cdev->set_brightness_work);
+
+	if (!on)
+		return led_set_flash_strobe(fled_cdev, false);
+
+	rc = led_set_flash_brightness(fled_cdev, curr_ma * 1000);
+	if (!rc)
+		rc = led_set_flash_timeout(fled_cdev, fled_cdev->timeout.max);
+	if (!rc)
+		rc = led_set_flash_strobe(fled_cdev, true);
+
+	return rc;
+}
+
 static int cam_flash_ops(struct cam_flash_ctrl *flash_ctrl,
 	struct cam_flash_frame_setting *flash_data, enum camera_flash_opcode op)
 {
@@ -467,6 +524,8 @@ static int cam_flash_ops(struct cam_flash_ctrl *flash_ctrl,
 			//curr = 900;
 			CAM_DBG(CAM_FLASH, "LED_Flash[%d]: Current: %d",
 				i, curr);
+			if (curr && !cam_flash_strobe(flash_ctrl, i, curr, true))
+				continue;
 			cam_res_mgr_led_trigger_event(
 				flash_ctrl->flash_trigger[i], curr);
 		}
@@ -494,12 +553,15 @@ int cam_flash_off(struct cam_flash_ctrl *flash_ctrl)
 
 	/*
 	 * The switch alone turned the qpnp flash off. leds-qcom-flash
-	 * follows the flash and torch triggers, so zero those as well.
+	 * follows the torch triggers and is strobed directly, so stop the
+	 * strobe and zero the triggers as well.
 	 */
-	for (i = 0; i < flash_ctrl->flash_num_sources; i++)
+	for (i = 0; i < flash_ctrl->flash_num_sources; i++) {
+		cam_flash_strobe(flash_ctrl, i, 0, false);
 		if (flash_ctrl->flash_trigger[i])
 			cam_res_mgr_led_trigger_event(
 				flash_ctrl->flash_trigger[i], LED_OFF);
+	}
 
 	for (i = 0; i < flash_ctrl->torch_num_sources; i++)
 		if (flash_ctrl->torch_trigger[i])
