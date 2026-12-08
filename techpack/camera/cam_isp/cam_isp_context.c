@@ -12,6 +12,8 @@
  */
 
 #include <linux/debugfs.h>
+#include <linux/delay.h>
+#include <linux/ktime.h>
 #include <linux/videodev2.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
@@ -1809,6 +1811,45 @@ static struct cam_isp_ctx_irq_ops
 	},
 };
 
+/* Longest wait for a late buf done, capped at a quarter of a frame */
+#define CAM_ISP_CTX_BUF_DONE_WAIT_US	3000
+
+/*
+ * The epoch that triggers an apply comes a few lines into the frame, so the
+ * buf done of the frame before can land just after it. Give it that moment
+ * instead of dropping the frame, unless the context moves on meanwhile.
+ */
+static int __cam_isp_ctx_wait_for_buf_done(struct cam_context *ctx,
+	struct cam_ctx_request *req)
+{
+	struct cam_isp_context *ctx_isp =
+		(struct cam_isp_context *) ctx->ctx_priv;
+	uint32_t substate = ctx_isp->substate_activated;
+	u64 wait_us = CAM_ISP_CTX_BUF_DONE_WAIT_US;
+	struct cam_ctx_request *first = NULL;
+	ktime_t end;
+
+	if (ctx_isp->fps)
+		wait_us = min_t(u64, wait_us, USEC_PER_SEC / ctx_isp->fps / 4);
+
+	end = ktime_add_us(ktime_get(), wait_us);
+	while (READ_ONCE(ctx_isp->active_req_cnt) >= 2 &&
+		ktime_before(ktime_get(), end))
+		usleep_range(100, 200);
+
+	spin_lock_bh(&ctx->lock);
+	if (!list_empty(&ctx->pending_req_list))
+		first = list_first_entry(&ctx->pending_req_list,
+			struct cam_ctx_request, list);
+	spin_unlock_bh(&ctx->lock);
+
+	if (first != req || ctx_isp->substate_activated != substate ||
+		atomic_read(&ctx_isp->process_bubble))
+		return -EAGAIN;
+
+	return 0;
+}
+
 static int __cam_isp_ctx_apply_req_in_activated_state(
 	struct cam_context *ctx, struct cam_req_mgr_apply_request *apply,
 	uint32_t next_state)
@@ -1864,6 +1905,15 @@ static int __cam_isp_ctx_apply_req_in_activated_state(
 	CAM_DBG(CAM_REQ, "Apply request %lld in substate %d ctx %u",
 		req->request_id, ctx_isp->substate_activated, ctx->ctx_id);
 	req_isp = (struct cam_isp_ctx_req *) req->req_priv;
+
+	if (ctx_isp->active_req_cnt >= 2 &&
+		__cam_isp_ctx_wait_for_buf_done(ctx, req)) {
+		CAM_ERR_RATE_LIMIT(CAM_ISP,
+			"Ctx %u moved on while request %lld waited to apply",
+			ctx->ctx_id, req->request_id);
+		rc = -EFAULT;
+		goto end;
+	}
 
 	if (ctx_isp->active_req_cnt >=  2) {
 		CAM_ERR_RATE_LIMIT(CAM_ISP,
