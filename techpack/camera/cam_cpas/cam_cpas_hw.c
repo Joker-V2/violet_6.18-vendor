@@ -972,9 +972,11 @@ unlock_client:
 static void cam_cpas_util_cpu_latency(struct cam_cpas *cpas_core,
 	s32 latency_us)
 {
-	if (cpu_latency_qos_request_active(&cpas_core->pm_qos_req))
+	if (cpu_latency_qos_request_active(&cpas_core->pm_qos_req)) {
 		cpu_latency_qos_update_request(&cpas_core->pm_qos_req,
 			latency_us);
+		pr_info("violet_dbg: camera cpu latency %d us\n", latency_us);
+	}
 }
 
 static int cam_cpas_hw_start(void *hw_priv, void *start_args,

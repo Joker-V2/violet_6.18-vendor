@@ -1827,15 +1827,20 @@ static int __cam_isp_ctx_wait_for_buf_done(struct cam_context *ctx,
 	uint32_t substate = ctx_isp->substate_activated;
 	u64 wait_us = CAM_ISP_CTX_BUF_DONE_WAIT_US;
 	struct cam_ctx_request *first = NULL;
-	ktime_t end;
+	ktime_t start = ktime_get(), end;
 
 	if (ctx_isp->fps)
 		wait_us = min_t(u64, wait_us, USEC_PER_SEC / ctx_isp->fps / 4);
 
-	end = ktime_add_us(ktime_get(), wait_us);
+	end = ktime_add_us(start, wait_us);
 	while (READ_ONCE(ctx_isp->active_req_cnt) >= 2 &&
 		ktime_before(ktime_get(), end))
 		usleep_range(100, 200);
+
+	pr_info("violet_dbg: isp ctx %u req %lld waited %lld us for buf done, %d active, fps %u\n",
+		ctx->ctx_id, req->request_id,
+		ktime_us_delta(ktime_get(), start),
+		READ_ONCE(ctx_isp->active_req_cnt), ctx_isp->fps);
 
 	spin_lock_bh(&ctx->lock);
 	if (!list_empty(&ctx->pending_req_list))
