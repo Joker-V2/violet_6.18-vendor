@@ -47,6 +47,8 @@ struct cam_cpas_vdd_ahb_mapping {
  * @camnoc_axi_clk_bw_margin : BW Margin in percentage to add while calculating
  *      camnoc axi clock
  * @camnoc_axi_min_ib_bw: Min camnoc BW which varies based on target
+ * @cpu_latency_us: CPU wakeup latency to hold while the camera is on, 0 for
+ *      none
  *
  */
 struct cam_cpas_private_soc {
@@ -63,6 +65,7 @@ struct cam_cpas_private_soc {
 	uint32_t camnoc_bus_width;
 	uint32_t camnoc_axi_clk_bw_margin;
 	uint64_t camnoc_axi_min_ib_bw;
+	uint32_t cpu_latency_us;
 };
 
 int cam_cpas_soc_init_resources(struct cam_hw_soc_info *soc_info,

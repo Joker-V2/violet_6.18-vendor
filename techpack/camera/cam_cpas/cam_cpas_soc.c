@@ -65,6 +65,10 @@ int cam_cpas_get_custom_dt_info(struct platform_device *pdev,
 	CAM_DBG(CAM_CPAS, "camnoc-axi-min-ib-bw = %llu",
 		soc_private->camnoc_axi_min_ib_bw);
 
+	soc_private->cpu_latency_us = 0;
+	of_property_read_u32(of_node, "qcom,cpu-latency-us",
+		&soc_private->cpu_latency_us);
+
 	soc_private->client_id_based = of_property_read_bool(of_node,
 		"client-id-based");
 

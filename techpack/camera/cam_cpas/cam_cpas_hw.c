@@ -964,6 +964,19 @@ unlock_client:
 	return rc;
 }
 
+/*
+ * While the camera is on, keep CPU wakeups quick: its interrupts and the
+ * HAL threads waiting on them would otherwise sit behind CPU and cluster
+ * power collapse exits, which run to several milliseconds on some targets.
+ */
+static void cam_cpas_util_cpu_latency(struct cam_cpas *cpas_core,
+	s32 latency_us)
+{
+	if (cpu_latency_qos_request_active(&cpas_core->pm_qos_req))
+		cpu_latency_qos_update_request(&cpas_core->pm_qos_req,
+			latency_us);
+}
+
 static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 	uint32_t arg_size)
 {
@@ -1079,6 +1092,8 @@ static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 		CAM_DBG(CAM_CPAS, "irq_count=%d\n",
 			atomic_read(&cpas_core->irq_count));
 		cpas_hw->hw_state = CAM_HW_STATE_POWER_UP;
+		cam_cpas_util_cpu_latency(cpas_core,
+			soc_private->cpu_latency_us);
 	}
 
 	cpas_client->started = true;
@@ -1156,6 +1171,8 @@ static int cam_cpas_hw_stop(void *hw_priv, void *stop_args,
 	cpas_core->streamon_clients--;
 
 	if (cpas_core->streamon_clients == 0) {
+		cam_cpas_util_cpu_latency(cpas_core, PM_QOS_DEFAULT_VALUE);
+
 		if (cpas_core->internal_ops.power_off) {
 			rc = cpas_core->internal_ops.power_off(cpas_hw);
 			if (rc) {
@@ -1719,6 +1736,10 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	if (rc)
 		goto axi_cleanup;
 
+	if (soc_private->cpu_latency_us)
+		cpu_latency_qos_add_request(&cpas_core->pm_qos_req,
+			PM_QOS_DEFAULT_VALUE);
+
 	*hw_intf = cpas_hw_intf;
 	return 0;
 
@@ -1764,6 +1785,8 @@ int cam_cpas_hw_remove(struct cam_hw_intf *cpas_hw_intf)
 		return -EINVAL;
 	}
 
+	if (cpu_latency_qos_request_active(&cpas_core->pm_qos_req))
+		cpu_latency_qos_remove_request(&cpas_core->pm_qos_req);
 	cam_cpas_util_axi_cleanup(cpas_core, &cpas_hw->soc_info);
 	cam_cpas_util_unregister_bus_client(&cpas_core->ahb_bus_client);
 	cam_cpas_util_client_cleanup(cpas_hw);

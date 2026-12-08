@@ -17,6 +17,7 @@
 #include "cam_cpas_hw_intf.h"
 #include "cam_common_util.h"
 #include <linux/interconnect.h>
+#include <linux/pm_qos.h>
 
 #define CAM_CPAS_MAX_CLIENTS 30
 #define CAM_CPAS_INFLIGHT_WORKS 5
@@ -191,6 +192,7 @@ struct cam_cpas_axi_port {
  * @axi_ports_list_head: Head pointing to list of AXI ports
  * @internal_ops: CPAS HW internal ops
  * @work_queue: Work queue handle
+ * @pm_qos_req: CPU wakeup latency request held while any client is started
  *
  */
 struct cam_cpas {
@@ -207,6 +209,7 @@ struct cam_cpas {
 	struct workqueue_struct *work_queue;
 	atomic_t irq_count;
 	wait_queue_head_t irq_count_wq;
+	struct pm_qos_request pm_qos_req;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);
