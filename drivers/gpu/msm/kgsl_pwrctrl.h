@@ -187,6 +187,12 @@ struct kgsl_pwrctrl {
 	struct thermal_cooling_device *cooling_dev;
 	/* pmqos_max_freq: Handle to raise PMQOS MAX FREQUENCY request */
 	struct dev_pm_qos_request pmqos_max_freq;
+	/** @pm_qos_req_dma: CPU wakeup latency request held while the GPU is up */
+	struct pm_qos_request pm_qos_req_dma;
+	/** @pm_qos_active_latency: CPU wakeup latency in us while the GPU is active */
+	u32 pm_qos_active_latency;
+	/** @pm_qos_wakeup_latency: CPU wakeup latency in us while the GPU powers up */
+	u32 pm_qos_wakeup_latency;
 	/** @time_in_pwrlevel: Each pwrlevel active duration in usec */
 	u64 time_in_pwrlevel[KGSL_MAX_PWRLEVELS];
 	/** @last_stat_updated: The last time stats were updated */

@@ -2216,6 +2216,22 @@ int kgsl_pwrctrl_init(struct kgsl_device *device)
 
 	pwr->rt_pwrlevel_hint = INVALID_DCVS_IDX;
 
+	/*
+	 * Keep CPU wakeup latency low while the GPU is up, so its interrupts
+	 * and the threads waiting on it don't sit behind deep CPU and cluster
+	 * idle exits.
+	 */
+	if (!of_property_read_u32(pdev->dev.of_node,
+			"qcom,pm-qos-active-latency",
+			&pwr->pm_qos_active_latency)) {
+		pwr->pm_qos_wakeup_latency = pwr->pm_qos_active_latency;
+		of_property_read_u32(pdev->dev.of_node,
+			"qcom,pm-qos-wakeup-latency",
+			&pwr->pm_qos_wakeup_latency);
+		cpu_latency_qos_add_request(&pwr->pm_qos_req_dma,
+			PM_QOS_DEFAULT_VALUE);
+	}
+
 	pm_runtime_enable(&pdev->dev);
 
 	return 0;
@@ -2248,6 +2264,9 @@ void kgsl_pwrctrl_close(struct kgsl_device *device)
 
 	if (dev_pm_qos_request_active(&pwr->sysfs_thermal_req))
 		dev_pm_qos_remove_request(&pwr->sysfs_thermal_req);
+
+	if (cpu_latency_qos_request_active(&pwr->pm_qos_req_dma))
+		cpu_latency_qos_remove_request(&pwr->pm_qos_req_dma);
 
 	pm_runtime_disable(&device->pdev->dev);
 
@@ -2685,12 +2704,31 @@ int kgsl_pwrctrl_change_state(struct kgsl_device *device, int state)
 	return status;
 }
 
+static void kgsl_pwrctrl_cpu_latency(struct kgsl_device *device,
+				unsigned int state)
+{
+	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
+	s32 latency = PM_QOS_DEFAULT_VALUE;
+
+	if (!cpu_latency_qos_request_active(&pwr->pm_qos_req_dma))
+		return;
+
+	if (state == KGSL_STATE_AWARE)
+		latency = pwr->pm_qos_wakeup_latency;
+	else if (state == KGSL_STATE_ACTIVE)
+		latency = pwr->pm_qos_active_latency;
+
+	cpu_latency_qos_update_request(&pwr->pm_qos_req_dma, latency);
+}
+
 void kgsl_pwrctrl_set_state(struct kgsl_device *device,
 				unsigned int state)
 {
 	trace_kgsl_pwr_set_state(device, state);
 	device->state = state;
 	device->requested_state = KGSL_STATE_NONE;
+
+	kgsl_pwrctrl_cpu_latency(device, state);
 
 	if (state == KGSL_STATE_SLUMBER)
 		device->pwrctrl.wake_on_touch = false;
