@@ -29,6 +29,7 @@
 #include <linux/jhash.h>
 #include <linux/pci.h>
 #include <linux/panic_notifier.h>
+#include <linux/dma-map-ops.h>
 #include <linux/firmware.h>
 #include <linux/of_address.h>
 #include <linux/soc/qcom/mdt_loader.h>
@@ -9162,6 +9163,9 @@ static int ipa_smmu_ap_cb_probe(struct device *dev)
 
 	if (ipa3_smmu_cb_set_dma_masks(dev))
 		return -EOPNOTSUPP;
+
+	pr_info("violet_dbg: ipa ap cb coherent %d dma mask %llx\n",
+		dev_is_dma_coherent(dev), (u64)dma_get_mask(dev));
 
 	IPADBG("AP CB PROBE dev=%pK retrieving IOMMU mapping\n", dev);
 

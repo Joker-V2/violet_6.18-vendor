@@ -300,6 +300,66 @@ static void gsi_handle_ev_ctrl(int ee)
 	}
 }
 
+/* violet dbg: TREs logged per channel */
+static u8 gsi_dbg_tres[GSI_CHAN_MAX];
+
+/* violet dbg: what the GSI sees of a channel when it rejects a TRE */
+static void gsi_dbg_dump_tre(unsigned int ch_id, const char *what,
+			     struct gsi_ring_ctx *ring, uint64_t addr)
+{
+	uint64_t off;
+
+	if (!ring->base_va || addr < ring->base || addr >= ring->base + ring->len) {
+		pr_info("violet_dbg: gsi ch %u %s %llx outside ring %llx+%u\n",
+			ch_id, what, addr, ring->base, ring->len);
+		return;
+	}
+	off = addr - ring->base;
+	pr_info("violet_dbg: gsi ch %u %s %llx: %16ph\n", ch_id, what, addr,
+		(void *)(ring->base_va + off));
+}
+
+static void gsi_dbg_dump_chan(unsigned int ch_id)
+{
+	struct gsi_chan_ctx *ctx = &gsi_ctx->chan[ch_id];
+	unsigned int ee = gsi_ctx->per.ee;
+	void __iomem *b = gsi_ctx->base;
+	struct gsi_ring_ctx *r = &ctx->ring;
+	uint64_t hw_rp, hw_wp;
+	u32 c[8];
+
+	c[0] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_0_OFFS(ch_id, ee));
+	c[1] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_1_OFFS(ch_id, ee));
+	c[2] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_2_OFFS(ch_id, ee));
+	c[3] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_3_OFFS(ch_id, ee));
+	c[4] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_4_OFFS(ch_id, ee));
+	c[5] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_5_OFFS(ch_id, ee));
+	c[6] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_6_OFFS(ch_id, ee));
+	c[7] = gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_7_OFFS(ch_id, ee));
+	pr_info("violet_dbg: gsi ch %u cntxt %08x %08x %08x %08x %08x %08x %08x %08x qos %08x scratch %08x %08x %08x %08x fetch rp %x wp %x\n",
+		ch_id, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+		gsi_readl(b + GSI_EE_n_GSI_CH_k_QOS_OFFS(ch_id, ee)),
+		gsi_readl(b + GSI_EE_n_GSI_CH_k_SCRATCH_0_OFFS(ch_id, ee)),
+		gsi_readl(b + GSI_EE_n_GSI_CH_k_SCRATCH_1_OFFS(ch_id, ee)),
+		gsi_readl(b + GSI_EE_n_GSI_CH_k_SCRATCH_2_OFFS(ch_id, ee)),
+		gsi_readl(b + GSI_EE_n_GSI_CH_k_SCRATCH_3_OFFS(ch_id, ee)),
+		gsi_readl(b + GSI_EE_n_GSI_CH_k_RE_FETCH_READ_PTR_OFFS(ch_id, ee)),
+		gsi_readl(b + GSI_EE_n_GSI_CH_k_RE_FETCH_WRITE_PTR_OFFS(ch_id, ee)));
+	pr_info("violet_dbg: gsi ch %u ring base %llx va %lx len %u elem %u rp %llx/%llx wp %llx/%llx evtr %d\n",
+		ch_id, r->base, r->base_va, r->len, r->elem_sz, r->rp,
+		r->rp_local, r->wp, r->wp_local, ctx->evtr ? ctx->evtr->id : -1);
+
+	hw_rp = ((uint64_t)c[5] << 32) | c[4];
+	hw_wp = ((uint64_t)c[7] << 32) | c[6];
+	gsi_dbg_dump_tre(ch_id, "tre at hw rp", r, hw_rp);
+	if (hw_rp >= r->base + r->elem_sz)
+		gsi_dbg_dump_tre(ch_id, "tre before hw rp", r,
+				 hw_rp - r->elem_sz);
+	gsi_dbg_dump_tre(ch_id, "tre 0", r, r->base);
+	gsi_dbg_dump_tre(ch_id, "tre 1", r, r->base + r->elem_sz);
+	pr_info("violet_dbg: gsi ch %u hw wp %llx\n", ch_id, hw_wp);
+}
+
 static void gsi_handle_glob_err(uint32_t err)
 {
 	struct gsi_log_err *log;
@@ -337,6 +397,7 @@ static void gsi_handle_glob_err(uint32_t err)
 		}
 
 		ch = &gsi_ctx->chan[log->virt_idx];
+		gsi_dbg_dump_chan(log->virt_idx);
 		chan_notify.chan_user_data = ch->props.chan_user_data;
 		chan_notify.err_desc = err & 0xFFFF;
 		if (log->code == GSI_INVALID_TRE_ERR) {
@@ -2627,6 +2688,12 @@ int gsi_alloc_channel(struct gsi_chan_props *props, unsigned long dev_hdl,
 
 	spin_lock_init(&ctx->ring.slock);
 	gsi_init_chan_ring(props, &ctx->ring);
+
+	pr_info("violet_dbg: gsi alloc ch %u ring %llx va %p len %u re %u prot %u dir %u erindex %u pf %u max_pf %u db_eng %u\n",
+		props->ch_id, props->ring_base_addr, props->ring_base_vaddr,
+		props->ring_len, props->re_size, props->prot, props->dir,
+		erindex, props->prefetch_mode, props->max_prefetch,
+		props->use_db_eng);
 	if (!props->max_re_expected)
 		ctx->props.max_re_expected = ctx->ring.max_num_elem;
 	ctx->user_data = user_data;
@@ -3893,6 +3960,15 @@ int __gsi_populate_tre(struct gsi_chan_ctx *ctx,
 
 	/* write the TRE to ring */
 	*tre_ptr = tre;
+
+	/* violet dbg: the first TREs of each channel */
+	if (gsi_dbg_tres[ctx->props.ch_id] < 2 &&
+	    ++gsi_dbg_tres[ctx->props.ch_id])
+		pr_info("violet_dbg: gsi ch %u tre %u at %llx: ptr %llx len %u type %u chain %u ieob %u ieot %u bei %u: %16ph\n",
+			ctx->props.ch_id, idx,
+			ctx->ring.base + idx * ctx->ring.elem_sz,
+			(u64)tre.buffer_ptr, tre.buf_len, tre.re_type,
+			tre.chain, tre.ieob, tre.ieot, tre.bei, tre_ptr);
 	ctx->user_data[idx].valid = true;
 	ctx->user_data[idx].p = xfer->xfer_user_data;
 
