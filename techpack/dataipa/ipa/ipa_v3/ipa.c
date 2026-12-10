@@ -190,8 +190,14 @@ enum ipa_hw_type ipa_get_hw_type_internal(void)
  */
 void ipa_assert(void)
 {
-	pr_err("IPA: unrecoverable error has occurred, asserting\n");
-	BUG();
+	/*
+	 * Downstream crashes here for a ramdump. There is no ramdump to
+	 * collect on this platform, and a crash only takes the phone with
+	 * IPA: leave a trace and carry on, once in full.
+	 */
+	pr_err("IPA: unrecoverable error has occurred at %pS, asserting\n",
+	       __builtin_return_address(0));
+	WARN_ON_ONCE(1);
 }
 EXPORT_SYMBOL(ipa_assert);
 

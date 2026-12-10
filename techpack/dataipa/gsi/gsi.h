@@ -23,8 +23,9 @@
 # include "gsi_emulation_stubs.h"
 #endif
 
+/* Like ipa_assert(): no ramdump to crash for, leave a trace instead */
 #define GSI_ASSERT() \
-	BUG()
+	WARN_ON_ONCE(1)
 
 #define GSI_CHAN_MAX      31
 #define GSI_EVT_RING_MAX  24

@@ -1539,7 +1539,8 @@ static void ipa3_q6_clnt_svc_arrive(struct work_struct *work)
 		 * which requires a kernel panic in
 		 * order to force dumps for QMI/Q6 side analysis.
 		 */
-		BUG();
+		ipa_assert();
+		return;
 	}
 	ipa3_qmi_modem_init_fin = true;
 

@@ -3119,7 +3119,7 @@ int gsi_start_channel(unsigned long chan_hdl)
 		ctx->evtr->props.intf == GSI_EVT_CHTYPE_GPI_EV &&
 		val != GSI_INTR_IRQ) {
 		GSIERR("GSI_EE_n_CNTXT_INTSET_OFFS %d\n", val);
-		BUG();
+		GSI_ASSERT();
 	}
 
 	gsi_ctx->ch_dbg[chan_hdl].ch_start++;
@@ -3275,7 +3275,7 @@ int gsi_stop_channel(unsigned long chan_hdl)
 		ctx->evtr->props.intf == GSI_EVT_CHTYPE_GPI_EV &&
 		val != GSI_INTR_IRQ) {
 		GSIERR("GSI_EE_n_CNTXT_INTSET_OFFS %d\n", val);
-		BUG();
+		GSI_ASSERT();
 	}
 
 	gsi_ctx->ch_dbg[chan_hdl].ch_stop++;
@@ -3296,7 +3296,7 @@ int gsi_stop_channel(unsigned long chan_hdl)
 		GSIERR("chan=%lu unexpected state=%u\n", chan_hdl, ctx->state);
 		gsi_dump_ch(chan_hdl);
 		res = -GSI_STATUS_BAD_STATE;
-		BUG();
+		GSI_ASSERT();
 		goto free_lock;
 	}
 
@@ -3805,7 +3805,7 @@ int __gsi_get_gci_cookie(struct gsi_chan_ctx *ctx, uint16_t idx)
 
 	/* Everything is full (possibly a stall) */
 	GSIERR("both userdata array and escape buffer is full\n");
-	BUG();
+	GSI_ASSERT();
 	return 0xFFFF;
 }
 
