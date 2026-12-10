@@ -108,7 +108,7 @@ static void __gsi_config_ieob_irq(int ee, uint32_t mask, uint32_t val)
 			GSI_EE_n_CNTXT_SRC_IEOB_IRQ_MSK_OFFS(ee));
 	gsi_writel((curr & ~mask) | (val & mask), gsi_ctx->base +
 			GSI_EE_n_CNTXT_SRC_IEOB_IRQ_MSK_OFFS(ee));
-	GSIDBG("current IEO_IRQ_MSK: 0x%x, change to: 0x%x\n",
+	GSIDBG_LOW("current IEO_IRQ_MSK: 0x%x, change to: 0x%x\n",
 		curr, ((curr & ~mask) | (val & mask)));
 }
 
