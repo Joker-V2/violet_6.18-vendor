@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# IPA, its GSI DMA engine and rmnet_ipa: the modem data path of violet.
+
+DATAIPA := $(src)
+
+ccflags-y += -I$(DATAIPA)/compat -I$(DATAIPA)/include \
+	-I$(DATAIPA)/include/uapi -I$(DATAIPA)/gsi -I$(DATAIPA)/ipa \
+	-I$(DATAIPA)/ipa/ipa_v3 -I$(DATAIPA)/ipa/ipa_v3/ipahal
+ccflags-y += -Wno-missing-prototypes
+ccflags-y += -fstrict-flex-arrays=0 -Wno-array-bounds
+ccflags-y += -Wno-unused-but-set-parameter -Wno-unused-but-set-variable
+
+# IPA API framework the core registers its operations with
+obj-$(CONFIG_IPA3) += ipa_fmwk.o
+ipa_fmwk-y := ipa_fmwk/ipa_fmwk.o
+
+obj-$(CONFIG_GSI) += gsim.o
+gsim-y := gsi/gsi.o
+gsim-$(CONFIG_DEBUG_FS) += gsi/gsi_dbg.o
+
+obj-$(CONFIG_IPA3) += ipam.o
+ipam-y := \
+	compat/subsys_compat.o \
+	ipa/ipa_rm.o ipa/ipa_rm_dependency_graph.o ipa/ipa_rm_peers_list.o \
+	ipa/ipa_rm_resource.o ipa/ipa_rm_inactivity_timer.o \
+	ipa/ipa_v3/ipa.o \
+	ipa/ipa_v3/ipa_debugfs.o \
+	ipa/ipa_v3/ipa_hdr.o \
+	ipa/ipa_v3/ipa_flt.o \
+	ipa/ipa_v3/ipa_rt.o \
+	ipa/ipa_v3/ipa_dp.o \
+	ipa/ipa_v3/ipa_client.o \
+	ipa/ipa_v3/ipa_utils.o \
+	ipa/ipa_v3/ipa_nat.o \
+	ipa/ipa_v3/ipa_intf.o \
+	ipa/ipa_v3/teth_bridge.o \
+	ipa/ipa_v3/ipa_interrupts.o \
+	ipa/ipa_v3/ipa_uc.o \
+	ipa/ipa_v3/ipa_uc_wdi.o \
+	ipa/ipa_v3/ipa_dma.o \
+	ipa/ipa_v3/ipa_uc_mhi.o \
+	ipa/ipa_v3/ipa_mhi.o \
+	ipa/ipa_v3/ipa_uc_ntn.o \
+	ipa/ipa_v3/ipa_hw_stats.o \
+	ipa/ipa_v3/ipa_pm.o \
+	ipa/ipa_v3/ipa_wdi3_i.o \
+	ipa/ipa_v3/ipa_odl.o \
+	ipa/ipa_v3/ipa_wigig_i.o \
+	ipa/ipa_v3/ipa_uc_holb_monitor.o \
+	ipa/ipa_v3/ipahal/ipahal.o \
+	ipa/ipa_v3/ipahal/ipahal_reg.o \
+	ipa/ipa_v3/ipahal/ipahal_fltrt.o \
+	ipa/ipa_v3/ipahal/ipahal_hw_stats.o \
+	ipa/ipa_v3/ipahal/ipahal_nat.o
+
+ipam-$(CONFIG_RMNET_IPA3) += \
+	ipa/ipa_v3/rmnet_ipa.o \
+	ipa/ipa_v3/ipa_qmi_service_v01.o \
+	ipa/ipa_v3/ipa_qmi_service.o \
+	ipa/ipa_v3/rmnet_ctl_ipa.o \
+	ipa/ipa_v3/rmnet_ipa_fd_ioctl.o

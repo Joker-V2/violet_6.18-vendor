@@ -299,7 +299,7 @@ poll_tx:
 		/*if we got an EOT while we marked NAPI as complete*/
 		if (atomic_read(&sys->xmit_eot_cnt) > 0 &&
 		    !atomic_cmpxchg(&sys->in_napi_context, 0, 1)
-		    && napi_reschedule(napi_tx)) {
+		    && napi_schedule(napi_tx)) {
 		    goto poll_tx;
 		}
 	}
@@ -917,8 +917,9 @@ static int ipa3_rx_switch_to_intr_mode(struct ipa3_sys_context *sys)
 			atomic_set(&sys->curr_polling_state, 1);
 			__ipa3_update_curr_poll_state(sys->ep->client, 1);
 		} else {
-			IPAERR("Failed to switch to intr mode %d ch_id %d\n",
-			 sys->curr_polling_state, sys->ep->gsi_chan_hdl);
+			IPAERR("Failed to switch to intr mode %d ch_id %lu\n",
+			 atomic_read(&sys->curr_polling_state),
+			 sys->ep->gsi_chan_hdl);
 		}
 	}
 
@@ -1204,9 +1205,8 @@ int ipa3_setup_sys_pipe(struct ipa_sys_connect_params *sys_in, u32 *clnt_hdl)
 		INIT_LIST_HEAD(&ep->sys->avail_tx_wrapper_list);
 		ep->sys->avail_tx_wrapper = 0;
 		spin_lock_init(&ep->sys->spinlock);
-		hrtimer_init(&ep->sys->db_timer, CLOCK_MONOTONIC,
-			HRTIMER_MODE_REL);
-		ep->sys->db_timer.function = ipa3_ring_doorbell_timer_fn;
+		hrtimer_setup(&ep->sys->db_timer, ipa3_ring_doorbell_timer_fn,
+			CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 
 		/* create IPA PM resources for handling polling mode */
 		if (sys_in->client == IPA_CLIENT_APPS_WAN_CONS &&
@@ -1267,11 +1267,11 @@ int ipa3_setup_sys_pipe(struct ipa_sys_connect_params *sys_in, u32 *clnt_hdl)
 	if (IPA_CLIENT_IS_PROD(sys_in->client) &&
 		ipa3_ctx->tx_napi_enable) {
 		if (sys_in->client != IPA_CLIENT_APPS_WAN_PROD) {
-			netif_tx_napi_add(&ipa3_ctx->generic_ndev,
+			netif_napi_add_tx_weight(ipa3_ctx->generic_ndev,
 			&ep->sys->napi_tx, ipa3_aux_poll_tx_complete,
 			NAPI_TX_WEIGHT);
 		} else {
-			netif_tx_napi_add((struct net_device *)sys_in->priv,
+			netif_napi_add_tx_weight((struct net_device *)sys_in->priv,
 			&ep->sys->napi_tx, ipa3_aux_poll_tx_complete,
 			NAPI_TX_WEIGHT);
 		}
@@ -5090,7 +5090,7 @@ alloc:
 			gfp = GFP_KERNEL;
 			goto alloc;
 		}
-		IPAERR("fail to dma alloc %u bytes\n", size);
+		IPAERR("fail to dma alloc %zu bytes\n", size);
 		ipa_assert();
 	}
 
@@ -5492,7 +5492,7 @@ start_poll:
 		napi_complete(ep->sys->napi_obj);
 		ret = ipa3_rx_switch_to_intr_mode(ep->sys);
 		if (ret == -GSI_STATUS_PENDING_IRQ &&
-				napi_reschedule(ep->sys->napi_obj))
+				napi_schedule(ep->sys->napi_obj))
 			goto start_poll;
 
 		IPA_ACTIVE_CLIENTS_DEC_EP_NO_BLOCK(ep->client);
@@ -5595,7 +5595,7 @@ start_poll:
 		IPA_STATS_INC_CNT(ep->sys->napi_comp_cnt);
 		ret = ipa3_rx_switch_to_intr_mode(ep->sys);
 		if (ret == -GSI_STATUS_PENDING_IRQ &&
-				napi_reschedule(ep->sys->napi_obj))
+				napi_schedule(ep->sys->napi_obj))
 			goto start_poll;
 		IPA_ACTIVE_CLIENTS_DEC_EP_NO_BLOCK(ep->client);
 	} else {

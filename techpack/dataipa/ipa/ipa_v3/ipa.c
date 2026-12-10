@@ -28,6 +28,10 @@
 #include <linux/hashtable.h>
 #include <linux/jhash.h>
 #include <linux/pci.h>
+#include <linux/panic_notifier.h>
+#include <linux/firmware.h>
+#include <linux/of_address.h>
+#include <linux/soc/qcom/mdt_loader.h>
 #include <soc/qcom/subsystem_restart.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/qcom_scm.h>
@@ -126,7 +130,7 @@ static void ipa_gsi_notify_cb(struct gsi_per_notify *notify);
 static int ipa3_attach_to_smmu(void);
 static int ipa3_alloc_pkt_init(void);
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
 static void ipa3_deepsleep_resume(void);
 static void ipa3_deepsleep_suspend(void);
 #endif
@@ -469,7 +473,7 @@ EXPORT_SYMBOL(ipa_smmu_free_sgt);
 static int ipa_pm_notify(struct notifier_block *b, unsigned long event, void *p)
 {
 	IPADBG("Entry\n");
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
 	switch (event) {
 		case PM_POST_SUSPEND:
 			if (mem_sleep_current == PM_SUSPEND_MEM && ipa3_ctx->deepsleep) {
@@ -499,7 +503,7 @@ static struct notifier_block ipa_pm_notifier = {
 
 static const struct dev_pm_ops ipa_pm_ops = {
 	.suspend_late = ipa3_ap_suspend,
-#if IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
 	.freeze_late = ipa3_ap_freeze,
 #endif
 	.resume_early = ipa3_ap_resume,
@@ -685,7 +689,7 @@ static int ipa3_active_clients_log_insert(const char *string)
 
 	memset(ipa3_ctx->ipa3_active_clients_logging.log_buffer[head], '_',
 			IPA3_ACTIVE_CLIENTS_LOG_LINE_LEN);
-	strlcpy(ipa3_ctx->ipa3_active_clients_logging.log_buffer[head], string,
+	strscpy(ipa3_ctx->ipa3_active_clients_logging.log_buffer[head], string,
 			(size_t)IPA3_ACTIVE_CLIENTS_LOG_LINE_LEN);
 	head = (head + 1) % IPA3_ACTIVE_CLIENTS_LOG_BUFFER_SIZE_LINES;
 	if (tail == head)
@@ -709,7 +713,7 @@ static int ipa3_active_clients_log_init(void)
 			GFP_KERNEL);
 	active_clients_table_buf = kzalloc(sizeof(
 			char[IPA3_ACTIVE_CLIENTS_TABLE_BUF_SIZE]), GFP_KERNEL);
-	if (ipa3_ctx->ipa3_active_clients_logging.log_buffer == NULL) {
+	if (ipa3_ctx->ipa3_active_clients_logging.log_buffer[0] == NULL) {
 		pr_err("Active Clients Logging memory allocation failed\n");
 		goto bail;
 	}
@@ -3342,7 +3346,7 @@ int ipa3_setup_dflt_rt_tables(void)
 	rt_rule->num_rules = 1;
 	rt_rule->commit = 1;
 	rt_rule->ip = IPA_IP_v4;
-	strlcpy(rt_rule->rt_tbl_name, IPA_DFLT_RT_TBL_NAME,
+	strscpy(rt_rule->rt_tbl_name, IPA_DFLT_RT_TBL_NAME,
 		IPA_RESOURCE_NAME_MAX);
 
 	rt_rule_entry = &rt_rule->rules[0];
@@ -3397,7 +3401,7 @@ static int ipa3_setup_exception_path(void)
 	hdr->commit = 1;
 	hdr_entry = &hdr->hdr[0];
 
-	strlcpy(hdr_entry->name, IPA_LAN_RX_HDR_NAME, IPA_RESOURCE_NAME_MAX);
+	strscpy(hdr_entry->name, IPA_LAN_RX_HDR_NAME, IPA_RESOURCE_NAME_MAX);
 	hdr_entry->hdr_len = IPA_LAN_RX_HEADER_LENGTH;
 
 	if (ipa3_add_hdr(hdr)) {
@@ -5560,7 +5564,7 @@ static void ipa3_active_clients_log_mod(
 	int_ctx = true;
 	hfound = NULL;
 	memset(str_to_hash, 0, IPA3_ACTIVE_CLIENTS_LOG_NAME_LEN);
-	strlcpy(str_to_hash, id->id_string, IPA3_ACTIVE_CLIENTS_LOG_NAME_LEN);
+	strscpy(str_to_hash, id->id_string, IPA3_ACTIVE_CLIENTS_LOG_NAME_LEN);
 	hkey = jhash(str_to_hash, IPA3_ACTIVE_CLIENTS_LOG_NAME_LEN,
 			0);
 	hash_for_each_possible(ipa3_ctx->ipa3_active_clients_logging.htable,
@@ -5582,7 +5586,7 @@ static void ipa3_active_clients_log_mod(
 			return;
 		}
 		hentry->type = id->type;
-		strlcpy(hentry->id_string, id->id_string,
+		strscpy(hentry->id_string, id->id_string,
 				IPA3_ACTIVE_CLIENTS_LOG_NAME_LEN);
 		INIT_HLIST_NODE(&hentry->list);
 		hentry->count = inc ? 1 : -1;
@@ -6772,7 +6776,7 @@ static int ipa3_post_init(const struct ipa3_plat_drv_res *resource_p,
 		ipa3_register_to_fmwk();
 	}
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
 	if (!ipa3_is_ready())
 		ipa_fmwk_deepsleep_exit_ipa();
 #endif
@@ -6876,29 +6880,73 @@ static int ipa3_manual_load_ipa_fws(void)
 	return 0;
 }
 
+/* Peripheral image ID of the IPA (GSI) firmware */
+#define IPA_PAS_ID 15
+
+/*
+ * No downstream PIL: load <sub_sys>.mdt into the IPA's memory-region and
+ * have TrustZone authenticate and start it. The region is on the IPA node
+ * itself, not on the AP context bank that ipa3_ctx->pdev points to.
+ */
 static int ipa3_pil_load_ipa_fws(const char *sub_sys)
 {
+	struct device *dev = &ipa3_ctx->master_pdev->dev;
+	const struct firmware *fw;
+	struct device_node *node;
+	struct resource res;
+	char fw_name[64];
+	void *virt;
+	int ret;
 
 	IPADBG("PIL FW loading process initiated sub_sys=%s\n",
 		sub_sys);
 
-	ipa3_ctx->subsystem_get_retval = subsystem_get(sub_sys);
-	if (IS_ERR_OR_NULL(ipa3_ctx->subsystem_get_retval)) {
-		IPAERR("Unable to PIL load FW for sub_sys=%s\n", sub_sys);
+	node = of_parse_phandle(dev->of_node, "memory-region", 0);
+	if (!node) {
+		IPAERR("no memory-region for sub_sys=%s\n", sub_sys);
 		return -EINVAL;
 	}
+	ret = of_address_to_resource(node, 0, &res);
+	of_node_put(node);
+	if (ret)
+		return ret;
 
-	IPADBG("PIL FW loading process is complete sub_sys=%s\n", sub_sys);
-	return 0;
+	virt = memremap(res.start, resource_size(&res), MEMREMAP_WC);
+	if (!virt)
+		return -ENOMEM;
+
+	snprintf(fw_name, sizeof(fw_name), "%s.mdt", sub_sys);
+	ret = request_firmware(&fw, fw_name, dev);
+	if (ret) {
+		IPAERR("Unable to request %s: %d\n", fw_name, ret);
+		goto unmap;
+	}
+
+	ret = qcom_mdt_load(dev, fw, fw_name, IPA_PAS_ID, virt, res.start,
+			    resource_size(&res), NULL);
+	release_firmware(fw);
+	if (ret) {
+		IPAERR("Unable to load %s: %d\n", fw_name, ret);
+		goto unmap;
+	}
+
+	ret = qcom_scm_pas_auth_and_reset(IPA_PAS_ID);
+	if (ret)
+		IPAERR("Unable to start %s: %d\n", fw_name, ret);
+	else
+		IPADBG("PIL FW loading process is complete sub_sys=%s\n",
+			sub_sys);
+unmap:
+	memunmap(virt);
+	return ret;
 }
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
 static int ipa3_pil_unload_ipa_fws(void)
 {
 	IPADBG("PIL FW unloading process initiated sub_sys\n");
 
-	if (ipa3_ctx->subsystem_get_retval)
-		subsystem_put(ipa3_ctx->subsystem_get_retval);
+	qcom_scm_pas_shutdown(IPA_PAS_ID);
 
 	IPADBG("PIL FW unloading process is complete sub_sys\n");
 	return 0;
@@ -7172,9 +7220,8 @@ int ipa3_tz_unlock_reg(struct ipa_tz_unlock_reg_info *reg_info, u16 num_regs)
 	cmd_buf.iovec_buf = virt_to_phys((void *)ipa_tz_unlock_vec);
 	cmd_buf.size_bytes = size;
 
-	ret = qcom_scm_mem_protect_region_id(
-			virt_to_phys((void *)ipa_tz_unlock_vec),
-			size);
+	/* No upstream SCM call for this: TZ keeps the registers locked */
+	ret = -EOPNOTSUPP;
 
 	if (ret) {
 		IPAERR("scm call SCM_SVC_MP failed: %d\n", ret);
@@ -7243,7 +7290,9 @@ static bool ipa_is_mem_dump_allowed(void)
 	int ret;
 	u32 dump_state;
 
-	ret = qcom_scm_get_sec_dump_state(&dump_state);
+	/* No upstream SCM call to read the secure dump state */
+	ret = -EOPNOTSUPP;
+	dump_state = 0;
 
 	if (ret) {
 		IPAERR("SCM DUMP_STATE call failed\n");
@@ -7265,9 +7314,15 @@ static int ipa3_lan_poll(struct napi_struct *napi, int budget)
 static inline void ipa3_enable_napi_netdev(void)
 {
 	if (ipa3_ctx->lan_rx_napi_enable || ipa3_ctx->tx_napi_enable) {
-		init_dummy_netdev(&ipa3_ctx->generic_ndev);
+		ipa3_ctx->generic_ndev = alloc_netdev_dummy(0);
+		if (!ipa3_ctx->generic_ndev) {
+			IPAERR("failed to allocate dummy netdev, no NAPI\n");
+			ipa3_ctx->lan_rx_napi_enable = false;
+			ipa3_ctx->tx_napi_enable = false;
+			return;
+		}
 		if(ipa3_ctx->lan_rx_napi_enable) {
-			netif_napi_add(&ipa3_ctx->generic_ndev, &ipa3_ctx->napi_lan_rx,
+			netif_napi_add_weight(ipa3_ctx->generic_ndev, &ipa3_ctx->napi_lan_rx,
 					ipa3_lan_poll, NAPI_WEIGHT);
 		}
 	}
@@ -7806,7 +7861,7 @@ static int ipa3_pre_init(const struct ipa3_plat_drv_res *resource_p,
 	spin_lock_init(&ipa3_ctx->wc_memb.ipa_tx_mul_spinlock);
 	INIT_LIST_HEAD(&ipa3_ctx->wc_memb.wlan_comm_desc_list);
 
-	ipa3_ctx->cdev.class = class_create(THIS_MODULE, DRV_NAME);
+	ipa3_ctx->cdev.class = class_create(DRV_NAME);
 
 	result = alloc_chrdev_region(&ipa3_ctx->cdev.dev_num, 0, 1, DRV_NAME);
 	if (result) {
@@ -8599,14 +8654,13 @@ static int get_ipa_dts_configuration(struct platform_device *pdev,
 			ipa_drv_res->transport_mem_base,
 			ipa_drv_res->transport_mem_size);
 
-	/* Get IPA GSI IRQ number */
-	resource = platform_get_resource_byname(pdev, IORESOURCE_IRQ,
-			"gsi-irq");
-	if (!resource) {
-		IPAERR(":get resource failed for gsi-irq\n");
-		return -ENODEV;
+	/* Get IPA GSI IRQ number: DT platform devices have no IRQ resources */
+	result = platform_get_irq_byname(pdev, "gsi-irq");
+	if (result < 0) {
+		IPAERR(":get irq failed for gsi-irq\n");
+		return result;
 	}
-	ipa_drv_res->transport_irq = resource->start;
+	ipa_drv_res->transport_irq = result;
 	IPADBG(": gsi-irq = %d\n", ipa_drv_res->transport_irq);
 
 	/* Get IPA pipe mem start ofst */
@@ -8623,13 +8677,12 @@ static int get_ipa_dts_configuration(struct platform_device *pdev,
 	}
 
 	/* Get IPA IRQ number */
-	resource = platform_get_resource_byname(pdev, IORESOURCE_IRQ,
-			"ipa-irq");
-	if (!resource) {
-		IPAERR(":get resource failed for ipa-irq\n");
-		return -ENODEV;
+	result = platform_get_irq_byname(pdev, "ipa-irq");
+	if (result < 0) {
+		IPAERR(":get irq failed for ipa-irq\n");
+		return result;
 	}
-	ipa_drv_res->ipa_irq = resource->start;
+	ipa_drv_res->ipa_irq = result;
 	IPADBG(":ipa-irq = %d\n", ipa_drv_res->ipa_irq);
 
 	result = of_property_read_u32(pdev->dev.of_node, "qcom,ee",
@@ -8853,6 +8906,15 @@ static int get_ipa_dts_configuration(struct platform_device *pdev,
 	return 0;
 }
 
+/*
+ * Upstream has no S1 bypass attribute: a context bank left in bypass has
+ * an identity domain. There is no fastmap either.
+ */
+static int ipa3_iommu_domain_is_bypass(struct iommu_domain *domain)
+{
+	return domain->type == IOMMU_DOMAIN_IDENTITY;
+}
+
 static int ipa_smmu_wlan_cb_probe(struct device *dev)
 {
 	struct ipa_smmu_cb_ctx *cb = ipa3_get_smmu_ctx(IPA_SMMU_CB_WLAN);
@@ -8908,8 +8970,7 @@ static int ipa_smmu_wlan_cb_probe(struct device *dev)
 	 * checks to see if they've been set in dtsi.  If so, the logic
 	 * further below acts accordingly...
 	 */
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_FAST, &fast);
+	bypass = ipa3_iommu_domain_is_bypass(cb->iommu_domain);
 
 	IPADBG(
 	  "WLAN CB PROBE dev=%pK DOMAIN ATTRS bypass=%d fast=%d\n",
@@ -9018,8 +9079,7 @@ static int ipa_smmu_uc_cb_probe(struct device *dev)
 	 * checks to see if they've been set in dtsi.  If so, the logic
 	 * further below acts accordingly...
 	 */
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_FAST, &fast);
+	bypass = ipa3_iommu_domain_is_bypass(cb->iommu_domain);
 
 	IPADBG("UC CB PROBE dev=%pK DOMAIN ATTRS bypass=%d fast=%d\n",
 		   dev, bypass, fast);
@@ -9135,8 +9195,7 @@ static int ipa_smmu_ap_cb_probe(struct device *dev)
 	 * checks to see if they've been set in dtsi.  If so, the logic
 	 * further below acts accordingly...
 	 */
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_FAST, &fast);
+	bypass = ipa3_iommu_domain_is_bypass(cb->iommu_domain);
 
 	IPADBG("AP CB PROBE dev=%pK DOMAIN ATTRS bypass=%d fast=%d\n",
 		   dev, bypass, fast);
@@ -9264,7 +9323,7 @@ static int ipa_smmu_11ad_cb_probe(struct device *dev)
 	IPADBG("11AD CB PROBE dev=%pK va_start=0x%x va_size=0x%x\n",
 		   dev, cb->va_start, cb->va_size);
 
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
+	bypass = ipa3_iommu_domain_is_bypass(cb->iommu_domain);
 
 	IPADBG("11AD CB PROBE dev=%pK DOMAIN ATTRS bypass=%d\n",
 		   dev, bypass);
@@ -9679,7 +9738,7 @@ int ipa3_ap_suspend(struct device *dev)
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
 /**
  * ipa3_ap_freeze() - hibernate freeze callback for runtime_pm
  * @dev: pointer to device
@@ -9745,7 +9804,7 @@ bool ipa3_get_lan_rx_napi(void)
 }
 
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
 static void ipa3_deepsleep_suspend(void)
 {
 	IPADBG("Entry\n");
@@ -9889,7 +9948,11 @@ int ipa3_iommu_map(struct iommu_domain *domain,
 	if (cb->is_cache_coherent)
 		prot |= IOMMU_CACHE;
 
-	return iommu_map(domain, iova, paddr, size, prot);
+	/* A context bank in bypass sees physical addresses as they are */
+	if (ipa3_iommu_domain_is_bypass(domain))
+		return 0;
+
+	return iommu_map(domain, iova, paddr, size, prot, GFP_KERNEL);
 }
 
 /**

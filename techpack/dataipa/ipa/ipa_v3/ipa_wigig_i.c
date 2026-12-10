@@ -1715,7 +1715,7 @@ int ipa3_enable_wigig_pipe_i(enum ipa_client_type client)
 						HOLB_MONITOR_MASK, holb_max_cnt,
 						IPA_EE_AP);
 		if (res)
-			IPAERR("Add HOLB monitor failed for gsi ch %d\n",
+			IPAERR("Add HOLB monitor failed for gsi ch %lu\n",
 					ep->gsi_chan_hdl);
 	}
 
@@ -1904,7 +1904,7 @@ int ipa_wigig_send_wlan_msg(enum ipa_wlan_event msg_type,
 	wlan_msg = kzalloc(sizeof(*wlan_msg), GFP_KERNEL);
 	if (wlan_msg == NULL)
 		return -ENOMEM;
-	strlcpy(wlan_msg->name, netdev_name, IPA_RESOURCE_NAME_MAX);
+	strscpy(wlan_msg->name, netdev_name, IPA_RESOURCE_NAME_MAX);
 	memcpy(wlan_msg->mac_addr, mac, IPA_MAC_ADDR_SIZE);
 	msg_meta.msg_len = sizeof(struct ipa_wlan_msg);
 	msg_meta.msg_type = msg_type;
@@ -1932,7 +1932,7 @@ int ipa_wigig_send_msg(int msg_type,
 	wigig_msg = kzalloc(sizeof(struct ipa_wigig_msg), GFP_KERNEL);
 	if (wigig_msg == NULL)
 		return -ENOMEM;
-	strlcpy(wigig_msg->name, netdev_name, IPA_RESOURCE_NAME_MAX);
+	strscpy(wigig_msg->name, netdev_name, IPA_RESOURCE_NAME_MAX);
 	memcpy(wigig_msg->client_mac_addr, mac, IPA_MAC_ADDR_SIZE);
 	if (msg_type == WIGIG_CLIENT_CONNECT)
 		wigig_msg->u.ipa_client = client;
@@ -1958,7 +1958,6 @@ int ipa3_wigig_init_debugfs_i(struct dentry *parent) { return 0; }
 int ipa3_wigig_init_debugfs_i(struct dentry *parent)
 {
 	const mode_t read_write_mode = 0664;
-	struct dentry *file = NULL;
 	struct dentry *dent;
 
 	dent = debugfs_create_dir("ipa_wigig", parent);
@@ -1969,38 +1968,18 @@ int ipa3_wigig_init_debugfs_i(struct dentry *parent)
 
 	wigig_dent = dent;
 
-	file = debugfs_create_u8("modc", read_write_mode, dent,
+	debugfs_create_u8("modc", read_write_mode, dent,
 		&int_modc);
-	if (IS_ERR_OR_NULL(file)) {
-		IPAERR("fail to create file modc\n");
-		goto fail;
-	}
 
-	file = debugfs_create_u16("modt", read_write_mode, dent,
+	debugfs_create_u16("modt", read_write_mode, dent,
 		&int_modt);
-	if (IS_ERR_OR_NULL(file)) {
-		IPAERR("fail to create file modt\n");
-		goto fail;
-	}
 
-	file = debugfs_create_u8("rx_mod_th", read_write_mode, dent,
+	debugfs_create_u8("rx_mod_th", read_write_mode, dent,
 		&rx_hwtail_mod_threshold);
-	if (IS_ERR_OR_NULL(file)) {
-		IPAERR("fail to create file rx_mod_th\n");
-		goto fail;
-	}
 
-	file = debugfs_create_u8("tx_mod_th", read_write_mode, dent,
+	debugfs_create_u8("tx_mod_th", read_write_mode, dent,
 		&tx_hwtail_mod_threshold);
-	if (IS_ERR_OR_NULL(file)) {
-		IPAERR("fail to create file tx_mod_th\n");
-		goto fail;
-	}
 
 	return 0;
-fail:
-	debugfs_remove_recursive(dent);
-	wigig_dent = NULL;
-	return -EFAULT;
 }
 #endif
