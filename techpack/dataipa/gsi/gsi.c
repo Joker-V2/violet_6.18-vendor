@@ -524,7 +524,11 @@ static uint16_t gsi_get_complete_num(struct gsi_ring_ctx *ctx, uint64_t addr1,
 		return (addr_diff + ctx->len) / ctx->elem_sz;
 }
 
-static void gsi_process_chan(struct gsi_xfer_compl_evt *evt,
+/*
+ * Returns false for an event of a channel this EE does not run: the caller
+ * drops it, as the ring would otherwise stop at it for good.
+ */
+static bool gsi_process_chan(struct gsi_xfer_compl_evt *evt,
 		struct gsi_chan_xfer_notify *notify, bool callback)
 {
 	uint32_t ch_id;
@@ -533,15 +537,12 @@ static void gsi_process_chan(struct gsi_xfer_compl_evt *evt,
 	uint64_t rp;
 
 	ch_id = evt->chid;
-	if (WARN_ON(ch_id >= gsi_ctx->max_ch)) {
-		GSIERR("Unexpected ch %d\n", ch_id);
-		return;
-	}
+	if (unlikely(ch_id >= gsi_ctx->max_ch ||
+		     (gsi_ctx->chan[ch_id].props.prot != GSI_CHAN_PROT_GPI &&
+		      gsi_ctx->chan[ch_id].props.prot != GSI_CHAN_PROT_GCI)))
+		return false;
 
 	ch_ctx = &gsi_ctx->chan[ch_id];
-	if (WARN_ON(ch_ctx->props.prot != GSI_CHAN_PROT_GPI &&
-		ch_ctx->props.prot != GSI_CHAN_PROT_GCI))
-		return;
 
 	if (evt->type != GSI_XFER_COMPL_TYPE_GCI) {
 		rp = evt->xfer_ptr;
@@ -571,7 +572,7 @@ static void gsi_process_chan(struct gsi_xfer_compl_evt *evt,
 	}
 
 
-	WARN_ON(!ch_ctx->user_data[rp_idx].valid);
+	WARN_ON_ONCE(!ch_ctx->user_data[rp_idx].valid);
 	notify->xfer_user_data = ch_ctx->user_data[rp_idx].p;
 	/*
 	 * In suspend just before stopping the channel possible to receive
@@ -592,17 +593,19 @@ static void gsi_process_chan(struct gsi_xfer_compl_evt *evt,
 	if (callback) {
 		if (atomic_read(&ch_ctx->poll_mode)) {
 			GSIERR("Calling client callback in polling mode\n");
-			WARN_ON(1);
+			WARN_ON_ONCE(1);
 		}
 		ch_ctx->props.xfer_cb(notify);
 	}
+	return true;
 }
 
-static void gsi_process_evt_re(struct gsi_evt_ctx *ctx,
+/* Returns false if the event was dropped and @notify left unset */
+static bool gsi_process_evt_re(struct gsi_evt_ctx *ctx,
 		struct gsi_chan_xfer_notify *notify, bool callback)
 {
 	struct gsi_xfer_compl_evt *evt;
-	struct gsi_chan_ctx *ch_ctx;
+	bool valid;
 
 	/* RMB before reading event ring shared b/w IPA h/w & driver
 	 * ordering between IPA h/w store and CPU load
@@ -610,18 +613,23 @@ static void gsi_process_evt_re(struct gsi_evt_ctx *ctx,
 	dma_rmb();
 	evt = (struct gsi_xfer_compl_evt *)(ctx->ring.base_va +
 			ctx->ring.rp_local - ctx->ring.base);
-	gsi_process_chan(evt, notify, callback);
+	valid = gsi_process_chan(evt, notify, callback);
+	if (unlikely(!valid))
+		dev_err_ratelimited(gsi_ctx->dev,
+			"ev %u: dropping event at %llx for ch %u: %16ph\n",
+			ctx->id, ctx->ring.rp_local, evt->chid, evt);
 	/*
 	 * Increment RP local only in polling context to avoid
 	 * sys len mismatch.
 	 */
-	ch_ctx = &gsi_ctx->chan[evt->chid];
-	if (callback && ch_ctx->props.dir == GSI_CHAN_DIR_FROM_GSI)
-		return;
+	if (valid && callback && gsi_ctx->chan[evt->chid].props.dir ==
+				 GSI_CHAN_DIR_FROM_GSI)
+		return true;
 	gsi_incr_ring_rp(&ctx->ring);
 	/* recycle this element */
 	gsi_incr_ring_wp(&ctx->ring);
 	ctx->stats.completed++;
+	return valid;
 }
 
 static void gsi_ring_evt_doorbell(struct gsi_evt_ctx *ctx)
@@ -4039,7 +4047,7 @@ int gsi_poll_n_channel(unsigned long chan_hdl,
 	struct gsi_chan_ctx *ctx;
 	uint64_t rp;
 	int ee;
-	int i;
+	int i, n;
 	unsigned long flags;
 
 	if (!gsi_ctx) {
@@ -4111,10 +4119,16 @@ int gsi_poll_n_channel(unsigned long chan_hdl,
 	if (*actual_num > expected_num)
 		*actual_num = expected_num;
 
-	for (i = 0; i < *actual_num; i++)
-		gsi_process_evt_re(ctx->evtr, notify + i, false);
+	for (i = 0, n = 0; i < *actual_num; i++)
+		if (gsi_process_evt_re(ctx->evtr, notify + n, false))
+			n++;
+	*actual_num = n;
 
 	spin_unlock_irqrestore(&ctx->evtr->ring.slock, flags);
+	if (!n) {
+		ctx->stats.poll_empty++;
+		return GSI_STATUS_POLL_EMPTY;
+	}
 	ctx->stats.poll_ok++;
 
 	return GSI_STATUS_SUCCESS;
