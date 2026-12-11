@@ -21,6 +21,7 @@
 #include <linux/jiffies.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
+#include <linux/workqueue.h>
 #include <linux/delay.h>
 
 #define GSI_CMD_TIMEOUT (5*HZ)
@@ -360,6 +361,79 @@ static void gsi_dbg_dump_chan(unsigned int ch_id)
 	pr_info("violet_dbg: gsi ch %u hw wp %llx\n", ch_id, hw_wp);
 }
 
+/*
+ * violet dbg: an event naming no channel of ours. Show the event ring as
+ * the GSI has it and look at the event again a few times, then scan the
+ * ring later: to tell an event written late from one written elsewhere.
+ */
+static unsigned int gsi_dbg_bad_evts;
+static unsigned int gsi_dbg_scan_id, gsi_dbg_scans;
+
+static void gsi_dbg_scan_evtr(struct work_struct *work)
+{
+	struct gsi_ring_ctx *r = &gsi_ctx->evtr[gsi_dbg_scan_id].ring;
+	unsigned int off, shown = 0;
+
+	for (off = 0; off < r->len && shown < 8; off += r->elem_sz) {
+		void *e = (void *)(r->base_va + off);
+
+		if (!memchr_inv(e, 0, r->elem_sz))
+			continue;
+		pr_info("violet_dbg: gsi ev %u scan %u: +%x %16ph\n",
+			gsi_dbg_scan_id, gsi_dbg_scans, off, e);
+		shown++;
+	}
+	if (!shown)
+		pr_info("violet_dbg: gsi ev %u scan %u: all %u bytes zero, sw rp %llx\n",
+			gsi_dbg_scan_id, gsi_dbg_scans, r->len, r->rp_local);
+	if (++gsi_dbg_scans < 3)
+		schedule_delayed_work(to_delayed_work(work),
+				      msecs_to_jiffies(gsi_dbg_scans * 2000));
+}
+static DECLARE_DELAYED_WORK(gsi_dbg_scan_work, gsi_dbg_scan_evtr);
+
+static void gsi_dbg_dump_evtr(struct gsi_evt_ctx *ctx, void *evt)
+{
+	static const unsigned int us[] = { 1, 10, 100, 1000 };
+	unsigned int ee = gsi_ctx->per.ee, id = ctx->id, i, waited = 0;
+	void __iomem *b = gsi_ctx->base;
+	struct gsi_ring_ctx *r = &ctx->ring;
+
+	if (gsi_dbg_bad_evts++ >= 4)
+		return;
+	pr_info("violet_dbg: gsi ev %u cntxt %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+		id,
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_0_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_1_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_2_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_3_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_4_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_5_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_6_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_7_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_8_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_9_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_10_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_11_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_12_OFFS(id, ee)),
+		gsi_readl(b + GSI_EE_n_EV_CH_k_CNTXT_13_OFFS(id, ee)));
+	pr_info("violet_dbg: gsi ev %u ring base %llx va %lx len %u elem %u rp %llx/%llx wp %llx/%llx\n",
+		id, r->base, r->base_va, r->len, r->elem_sz, r->rp,
+		r->rp_local, r->wp, r->wp_local);
+	for (i = 0; i < ARRAY_SIZE(us); i++) {
+		udelay(us[i]);
+		waited += us[i];
+		dma_rmb();
+		pr_info("violet_dbg: gsi ev %u after %u us: %16ph\n", id,
+			waited, evt);
+	}
+	if (gsi_dbg_bad_evts == 1) {
+		gsi_dbg_scan_id = id;
+		schedule_delayed_work(&gsi_dbg_scan_work,
+				      msecs_to_jiffies(100));
+	}
+}
+
 static void gsi_handle_glob_err(uint32_t err)
 {
 	struct gsi_log_err *log;
@@ -675,10 +749,12 @@ static bool gsi_process_evt_re(struct gsi_evt_ctx *ctx,
 	evt = (struct gsi_xfer_compl_evt *)(ctx->ring.base_va +
 			ctx->ring.rp_local - ctx->ring.base);
 	valid = gsi_process_chan(evt, notify, callback);
-	if (unlikely(!valid))
+	if (unlikely(!valid)) {
 		dev_err_ratelimited(gsi_ctx->dev,
 			"ev %u: dropping event at %llx for ch %u: %16ph\n",
 			ctx->id, ctx->ring.rp_local, evt->chid, evt);
+		gsi_dbg_dump_evtr(ctx, evt);
+	}
 	/*
 	 * Increment RP local only in polling context to avoid
 	 * sys len mismatch.
