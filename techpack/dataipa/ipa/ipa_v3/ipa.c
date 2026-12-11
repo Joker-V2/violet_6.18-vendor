@@ -9018,6 +9018,25 @@ static int ipa_smmu_wlan_cb_probe(struct device *dev)
 	return 0;
 }
 
+/*
+ * msm-4.19 took the IPA's coherent memory, the GSI rings among it, from a
+ * CMA area below 4 GB. With a ring above 4 GB, the GSI flags its first,
+ * well-formed TRE as invalid, so keep coherent memory below 4 GB. Buffers
+ * mapped for DMA may still be anywhere.
+ */
+static int ipa3_smmu_cb_set_dma_masks(struct device *dev)
+{
+	u64 mask = smmu_info.use_64_bit_dma_mask ? DMA_BIT_MASK(64) :
+						  DMA_BIT_MASK(32);
+
+	if (dma_set_mask(dev, mask) ||
+	    dma_set_coherent_mask(dev, DMA_BIT_MASK(32))) {
+		IPAERR("DMA set mask failed\n");
+		return -EOPNOTSUPP;
+	}
+	return 0;
+}
+
 static int ipa_smmu_uc_cb_probe(struct device *dev)
 {
 	struct ipa_smmu_cb_ctx *cb = ipa3_get_smmu_ctx(IPA_SMMU_CB_UC);
@@ -9032,19 +9051,8 @@ static int ipa_smmu_uc_cb_probe(struct device *dev)
 		return 0;
 	}
 
-	if (smmu_info.use_64_bit_dma_mask) {
-		if (dma_set_mask(dev, DMA_BIT_MASK(64)) ||
-			dma_set_coherent_mask(dev, DMA_BIT_MASK(64))) {
-			IPAERR("DMA set 64bit mask failed\n");
-			return -EOPNOTSUPP;
-		}
-	} else {
-		if (dma_set_mask(dev, DMA_BIT_MASK(32)) ||
-			dma_set_coherent_mask(dev, DMA_BIT_MASK(32))) {
-			IPAERR("DMA set 32bit mask failed\n");
-			return -EOPNOTSUPP;
-		}
-	}
+	if (ipa3_smmu_cb_set_dma_masks(dev))
+		return -EOPNOTSUPP;
 
 	IPADBG("UC CB PROBE dev=%pK retrieving IOMMU mapping\n", dev);
 
@@ -9148,19 +9156,8 @@ static int ipa_smmu_ap_cb_probe(struct device *dev)
 		return 0;
 	}
 
-	if (smmu_info.use_64_bit_dma_mask) {
-		if (dma_set_mask(dev, DMA_BIT_MASK(64)) ||
-			dma_set_coherent_mask(dev, DMA_BIT_MASK(64))) {
-			IPAERR("DMA set 64bit mask failed\n");
-			return -EOPNOTSUPP;
-		}
-	} else {
-		if (dma_set_mask(dev, DMA_BIT_MASK(32)) ||
-			dma_set_coherent_mask(dev, DMA_BIT_MASK(32))) {
-			IPAERR("DMA set 32bit mask failed\n");
-			return -EOPNOTSUPP;
-		}
-	}
+	if (ipa3_smmu_cb_set_dma_masks(dev))
+		return -EOPNOTSUPP;
 
 	IPADBG("AP CB PROBE dev=%pK retrieving IOMMU mapping\n", dev);
 
