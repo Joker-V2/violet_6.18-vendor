@@ -2937,14 +2937,39 @@ static int smb5_of_xlate(struct iio_dev *indio_dev,
 	return -EINVAL;
 }
 
+/*
+ * Vendor userspace such as hvdcp_opti decodes health channels with
+ * msm-5.4's numbering, which has no POWER_SUPPLY_HEALTH_UNDERVOLTAGE.
+ * Shift values past it on the way out and back in, or a cool
+ * connector reads as hot.
+ */
+static bool smb5_iio_is_health(int channel)
+{
+	switch (channel) {
+	case PSY_IIO_CONNECTOR_HEALTH:
+	case PSY_IIO_SKIN_HEALTH:
+	case PSY_IIO_HEALTH:
+	case PSY_IIO_DIE_HEALTH:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static int smb5_read_raw(struct iio_dev *indio_dev,
 			 struct iio_chan_spec const *chan, int *val, int *val2,
 			 long mask)
 {
 	struct smb5 *iio_chip = iio_priv(indio_dev);
 	struct smb_charger *chg = &iio_chip->chg;
+	int rc;
 
-	return smb5_iio_get_prop(chg, chan->channel, val);
+	rc = smb5_iio_get_prop(chg, chan->channel, val);
+	if (rc >= 0 && smb5_iio_is_health(chan->channel) &&
+	    *val > POWER_SUPPLY_HEALTH_UNDERVOLTAGE)
+		(*val)--;
+
+	return rc;
 }
 
 static int smb5_write_raw(struct iio_dev *indio_dev,
@@ -2953,6 +2978,10 @@ static int smb5_write_raw(struct iio_dev *indio_dev,
 {
 	struct smb5 *iio_chip = iio_priv(indio_dev);
 	struct smb_charger *chg = &iio_chip->chg;
+
+	if (smb5_iio_is_health(chan->channel) &&
+	    val >= POWER_SUPPLY_HEALTH_UNDERVOLTAGE)
+		val++;
 
 	return smb5_iio_set_prop(chg, chan->channel, val);
 }
