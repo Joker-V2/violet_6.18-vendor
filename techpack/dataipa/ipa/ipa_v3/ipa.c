@@ -7398,6 +7398,13 @@ static int ipa3_pre_init(const struct ipa3_plat_drv_res *resource_p,
 	ipa3_ctx->fw_load_data.state = IPA_FW_LOAD_STATE_INIT;
 	mutex_init(&ipa3_ctx->fw_load_data.lock);
 
+	/*
+	 * No IPA clients module (USB, WDI and other offloads) is built to
+	 * report itself registered, which the core waits for before telling
+	 * the framework it is ready, and rmnet_ipa waits for that.
+	 */
+	ipa3_ctx->clients_registered = true;
+
 	ipa3_ctx->logbuf = ipc_log_context_create(IPA_IPC_LOG_PAGES, "ipa", 0);
 	if (ipa3_ctx->logbuf == NULL)
 		IPADBG("failed to create IPC log, continue...\n");
