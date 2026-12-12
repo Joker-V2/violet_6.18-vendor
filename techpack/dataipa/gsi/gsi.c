@@ -420,6 +420,21 @@ static void gsi_dbg_dump_evtr(struct gsi_evt_ctx *ctx, void *evt)
 	pr_info("violet_dbg: gsi ev %u ring base %llx va %lx len %u elem %u rp %llx/%llx wp %llx/%llx\n",
 		id, r->base, r->base_va, r->len, r->elem_sz, r->rp,
 		r->rp_local, r->wp, r->wp_local);
+	/* the channels on this ring: did they take their TREs? */
+	for (i = 0; i < gsi_ctx->max_ch; i++) {
+		struct gsi_chan_ctx *ch = &gsi_ctx->chan[i];
+
+		if (!ch->allocated || ch->evtr != ctx)
+			continue;
+		pr_info("violet_dbg: gsi ev %u ch %u cntxt %08x rp %08x%08x wp %08x%08x, sw rp %llx wp %llx\n",
+			id, i,
+			gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_0_OFFS(i, ee)),
+			gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_5_OFFS(i, ee)),
+			gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_4_OFFS(i, ee)),
+			gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_7_OFFS(i, ee)),
+			gsi_readl(b + GSI_EE_n_GSI_CH_k_CNTXT_6_OFFS(i, ee)),
+			ch->ring.rp_local, ch->ring.wp_local);
+	}
 	for (i = 0; i < ARRAY_SIZE(us); i++) {
 		udelay(us[i]);
 		waited += us[i];
