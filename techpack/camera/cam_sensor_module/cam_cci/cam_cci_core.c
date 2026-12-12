@@ -11,8 +11,34 @@
  */
 
 #include <linux/module.h>
+#include <linux/gpio/consumer.h>
+#include <linux/gpio/driver.h>
 #include "cam_cci_core.h"
 #include "cam_cci_dev.h"
+
+/*
+ * violet dbg: the CCI bus lines, GPIOs 32 to 35, as the TLMM reads them.
+ * Held low, something on the bus is stuck or shorted; high, the bus is
+ * free and the CCI is what does not move.
+ */
+static void cam_cci_dbg_lines(const char *what)
+{
+	struct gpio_device *gdev = gpio_device_find_by_label("3100000.pinctrl");
+	int i, v[4];
+
+	if (!gdev) {
+		pr_info("violet_dbg: cci %s: no TLMM\n", what);
+		return;
+	}
+	for (i = 0; i < 4; i++) {
+		struct gpio_desc *d = gpio_device_get_desc(gdev, 32 + i);
+
+		v[i] = IS_ERR(d) ? -1 : gpiod_get_raw_value(d);
+	}
+	gpio_device_put(gdev);
+	pr_info("violet_dbg: cci %s: sda0 %d scl0 %d sda1 %d scl1 %d\n",
+		what, v[0], v[1], v[2], v[3]);
+}
 
 static int32_t cam_cci_convert_type_to_num_bytes(
 	enum camera_sensor_i2c_type type)
@@ -255,6 +281,7 @@ static uint32_t cam_cci_wait(struct cci_device *cci_dev,
 		CAM_ERR(CAM_CCI, "wait for queue: %d", queue);
 		if (rc == 0)
 			rc = -ETIMEDOUT;
+		cam_cci_dbg_lines("write timeout");
 		cam_cci_flush_queue(cci_dev, master);
 		return rc;
 	}
@@ -1291,6 +1318,7 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 		CAM_ERR(CAM_CCI,
 			"wait_for_completion_timeout rc = %d FIFO buf_lvl: 0x%x",
 			rc, val);
+		cam_cci_dbg_lines("read timeout");
 		cam_cci_flush_queue(cci_dev, master);
 		goto rel_mutex_q;
 	} else {
