@@ -9021,16 +9021,13 @@ static int ipa_smmu_wlan_cb_probe(struct device *dev)
 /*
  * msm-4.19 took the IPA's coherent memory, the GSI rings among it, from a
  * CMA area below 4 GB. With a ring above 4 GB, the GSI flags its first,
- * well-formed TRE as invalid, so keep coherent memory below 4 GB. Buffers
- * mapped for DMA may still be anywhere.
+ * well-formed TRE as invalid, so keep coherent memory below 4 GB. Behind
+ * translation the same mask costs streaming mappings no bounce buffers:
+ * keep their IOVAs below 4 GB too.
  */
 static int ipa3_smmu_cb_set_dma_masks(struct device *dev)
 {
-	u64 mask = smmu_info.use_64_bit_dma_mask ? DMA_BIT_MASK(64) :
-						  DMA_BIT_MASK(32);
-
-	if (dma_set_mask(dev, mask) ||
-	    dma_set_coherent_mask(dev, DMA_BIT_MASK(32))) {
+	if (dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32))) {
 		IPAERR("DMA set mask failed\n");
 		return -EOPNOTSUPP;
 	}
