@@ -4752,6 +4752,9 @@ static int voice_setup_vocproc(struct voice_data *v)
 		goto fail;
 	}
 	pr_debug("%s: CVP Version %d\n", __func__, common.cvp_version);
+	pr_info("violet_dbg: vocproc cvd %s cvp %d rx %d ch tx %d ch\n",
+		common.cvd_version, common.cvp_version,
+		v->dev_rx.no_of_channels, v->dev_tx.no_of_channels);
 
 	ret = voice_send_cvp_media_fmt_info_cmd(v);
 	if (ret < 0) {
