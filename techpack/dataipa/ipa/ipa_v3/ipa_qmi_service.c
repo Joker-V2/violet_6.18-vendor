@@ -243,12 +243,11 @@ static void handle_ipa_config_req(struct qmi_handle *qmi_handle,
 	memset(&resp, 0, sizeof(struct ipa_config_resp_msg_v01));
 	resp.resp.result = IPA_QMI_RESULT_SUCCESS_V01;
 	IPAWANDBG("Received IPA CONFIG Request\n");
-	rc = ipa_mhi_handle_ipa_config_req(
-		(struct ipa_config_req_msg_v01 *)decoded_msg);
-	if (rc) {
-		IPAERR("ipa3_mhi_handle_ipa_config_req failed %d\n", rc);
-		resp.resp.result = IPA_QMI_RESULT_FAILURE_V01;
-	}
+	/*
+	 * This went to the MHI client, which does nothing with it. No clients
+	 * module is built here: asking for it only warned and failed the
+	 * modem's request.
+	 */
 
 	IPAWANDBG("qmi_snd_rsp: result %d, err %d\n",
 		resp.resp.result, resp.resp.error);
