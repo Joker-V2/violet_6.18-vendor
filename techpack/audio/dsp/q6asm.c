@@ -8810,8 +8810,9 @@ static int q6asm_memory_map_regions(struct audio_client *ac, int dir,
 		pr_err("%s: mmap APR handle NULL\n", __func__);
 		return -EINVAL;
 	}
-	pr_info("violet_dbg: asm map session %d dir %d %u x%u\n", ac->session, dir,
-		bufsz, bufcnt);
+	pr_info("violet_dbg: asm map session %d dir %d %u x%u at %llx\n",
+		ac->session, dir, bufsz, bufcnt,
+		ac->port[dir].buf ? (u64)ac->port[dir].buf[0].phys : 0);
 
 	bufcnt_t = (is_contiguous) ? 1 : bufcnt;
 	bufsz_t = (is_contiguous) ? (bufsz * bufcnt) : bufsz;

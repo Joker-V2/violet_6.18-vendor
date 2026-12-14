@@ -15,6 +15,7 @@
 #include <soc/qcom/socinfo.h>
 
 #include <dsp/msm_audio_ion.h>
+#include <linux/iommu.h>
 #include <dsp/q6audio-v2.h>
 #include <dsp/apr_audio-v2.h>
 #include <dsp/q6afe-v2.h>
@@ -80,6 +81,7 @@ static int voice_send_netid_timing_cmd(struct voice_data *v);
 static int voice_send_attach_vocproc_cmd(struct voice_data *v);
 static int voice_send_set_device_cmd(struct voice_data *v);
 static int voice_send_vol_step_cmd(struct voice_data *v);
+static int violet_dbg_cvd_uncached;
 static int voice_send_mvm_unmap_memory_physical_cmd(struct voice_data *v,
 						    uint32_t mem_handle);
 static int voice_send_mvm_cal_network_cmd(struct voice_data *v);
@@ -3847,12 +3849,15 @@ static int voice_map_memory_physical_cmd(struct voice_data *v,
 	mvm_map_phys_cmd.table_descriptor.mem_size =
 			sizeof(struct vss_imemory_block_t) +
 			sizeof(struct vss_imemory_table_descriptor_t);
-	mvm_map_phys_cmd.is_cached = true;
+	mvm_map_phys_cmd.is_cached = !violet_dbg_cvd_uncached;
 	mvm_map_phys_cmd.cache_line_size = 128;
 	mvm_map_phys_cmd.access_mask = 3;
 	mvm_map_phys_cmd.page_align = 4096;
 	mvm_map_phys_cmd.min_data_width = 8;
 	mvm_map_phys_cmd.max_data_width = 64;
+	pr_info("violet_dbg: cvd map tbl %llx blk %llx size %u tok %u cached %d\n",
+		(u64)table_info->phys, (u64)phys, size, token,
+		mvm_map_phys_cmd.is_cached);
 
 	pr_debug("%s: next table desc: add: %lld, size: %d\n",
 		 __func__, *((uint64_t *) memtable),
@@ -3964,6 +3969,78 @@ done:
 	return ret;
 }
 
+/*
+ * violet dbg: when a calibration block won't map, try one buffer of our
+ * own, cached and uncached, to tell CVD's mapping from the cal buffers.
+ */
+static void violet_dbg_cvd_probe(struct voice_data *v)
+{
+	static bool done;
+	void *handle = NULL, *vaddr = NULL;
+	dma_addr_t phys = 0;
+	size_t len = 0;
+	int i, ret;
+
+	if (done)
+		return;
+	done = true;
+
+	ret = msm_audio_ion_alloc(&handle, SZ_4K, &phys, &len, &vaddr);
+	if (ret) {
+		pr_info("violet_dbg: cvd probe alloc failed %d\n", ret);
+		return;
+	}
+
+	for (i = 0; i < 2; i++) {
+		violet_dbg_cvd_uncached = i;
+		ret = voice_map_memory_physical_cmd(v,
+			&common.cal_mem_map_table, phys, SZ_4K,
+			VOC_CAL_MEM_MAP_TOKEN);
+		pr_info("violet_dbg: cvd probe %s map %llx ret %d\n",
+			i ? "uncached" : "cached", (u64)phys, ret);
+		if (!ret)
+			voice_send_mvm_unmap_memory_physical_cmd(v,
+				common.cal_mem_handle);
+	}
+	violet_dbg_cvd_uncached = 0;
+	msm_audio_ion_free(handle);
+
+	/* the same at a low IOVA, as msm-4.14 and msm-5.4 kept audio at */
+	{
+		const unsigned long low = 0x10000000;
+		struct device *cb_dev = NULL;
+		struct iommu_domain *dom;
+		struct page *pg;
+		u64 sid = 0;
+
+		if (msm_audio_ion_get_smmu_info(&cb_dev, &sid))
+			return;
+		dom = iommu_get_domain_for_dev(cb_dev);
+		pg = alloc_page(GFP_KERNEL);
+		if (!dom || !pg) {
+			if (pg)
+				__free_page(pg);
+			return;
+		}
+		ret = iommu_map(dom, low, page_to_phys(pg), SZ_4K,
+				IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
+		if (ret) {
+			pr_info("violet_dbg: cvd probe low iommu_map %d\n", ret);
+		} else {
+			ret = voice_map_memory_physical_cmd(v,
+				&common.cal_mem_map_table, low | sid, SZ_4K,
+				VOC_CAL_MEM_MAP_TOKEN);
+			pr_info("violet_dbg: cvd probe low map %llx ret %d\n",
+				(u64)(low | sid), ret);
+			if (!ret)
+				voice_send_mvm_unmap_memory_physical_cmd(v,
+					common.cal_mem_handle);
+			iommu_unmap(dom, low, SZ_4K);
+		}
+		__free_page(pg);
+	}
+}
+
 static int voice_map_cal_memory(struct cal_block_data *cal_block,
 				uint32_t session_id)
 {
@@ -4015,6 +4092,7 @@ static int voice_map_cal_memory(struct cal_block_data *cal_block,
 			&cal_block->cal_data.paddr,
 			cal_block->map_data.map_size);
 
+		violet_dbg_cvd_probe(v);
 		goto done_unlock;
 	}
 

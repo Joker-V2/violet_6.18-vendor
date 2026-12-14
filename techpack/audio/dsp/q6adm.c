@@ -2117,6 +2117,8 @@ static int adm_memory_map_regions(phys_addr_t *buf_add, uint32_t mempool_id,
 		goto fail_cmd;
 	}
 fail_cmd:
+	pr_info("violet_dbg: adm map %llx size %u ret %d\n",
+		(u64)buf_add[0], bufsz[0], ret);
 	kfree(mmap_region_cmd);
 	return ret;
 }
