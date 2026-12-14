@@ -909,6 +909,15 @@ static int msm_audio_smmu_init(struct device *dev)
 	INIT_LIST_HEAD(&msm_audio_ion_data.alloc_list);
 	mutex_init(&(msm_audio_ion_data.list_mutex));
 
+	/*
+	 * QTI's audio device trees keep IOVAs in 0x10000000-0x1fffffff.
+	 * Upstream dma-iommu hands out the top of the 32-bit space instead,
+	 * so the first buffer, CVD's memory map table, lands on the last page
+	 * below 4 GiB, and the ADSP refuses every map that points at it.
+	 */
+	if (dma_set_mask_and_coherent(dev, DMA_BIT_MASK(29)))
+		dev_warn(dev, "%s: could not limit audio IOVAs\n", __func__);
+
 	return 0;
 }
 
