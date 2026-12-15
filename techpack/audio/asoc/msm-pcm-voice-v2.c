@@ -264,6 +264,13 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 
 	pr_debug("%s\n", __func__);
 
+	/*
+	 * Voice PCMs are hostless, so nothing is ever written to them. As in
+	 * msm-pcm-hostless, keep START from failing with -EPIPE on an empty
+	 * buffer, which msm-4.19's ALSA core skipped via hw_no_buffer.
+	 */
+	runtime->stop_threshold = runtime->boundary;
+
 	if (!prtd->playback_start)
 		prtd->playback_start = 1;
 
