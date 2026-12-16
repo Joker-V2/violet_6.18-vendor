@@ -579,7 +579,7 @@ static int msm_voice_gain_put(struct snd_kcontrol *kcontrol,
 		goto done;
 	}
 
-	pr_debug("%s: volume: %d session_id: %#x ramp_duration: %d\n", __func__,
+	pr_info("violet_dbg: voice gain %d session %#x ramp %d\n",
 		volume, session_id, ramp_duration);
 
 	voc_set_rx_vol_step(session_id, RX_PATH, volume, ramp_duration);

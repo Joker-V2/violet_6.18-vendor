@@ -3237,6 +3237,16 @@ static int voice_send_cvp_register_dev_cfg_cmd(struct voice_data *v)
 	}
 	cvp_reg_dev_cfg_cmd.cvp_dev_cfg_data.mem_size =
 		cal_block->cal_data.size;
+	pr_info("violet_dbg: dev cfg size %zu addr %llx handle %x\n",
+		cal_block->cal_data.size,
+		(unsigned long long)cal_block->cal_data.paddr,
+		cal_block->map_data.q6map_handle);
+	if (cal_block->cal_data.kvaddr && cal_block->cal_data.size)
+		print_hex_dump(KERN_INFO, "violet_dbg: dev cfg ",
+			       DUMP_PREFIX_OFFSET, 16, 4,
+			       cal_block->cal_data.kvaddr,
+			       min_t(size_t, cal_block->cal_data.size, 128),
+			       false);
 
 	v->cvp_state = CMD_STATUS_FAIL;
 	v->async_err = 0;
@@ -3682,6 +3692,19 @@ static int voice_send_cvp_register_vol_cal_cmd(struct voice_data *v)
 		msm_audio_populate_upper_32_bits(cal_block->cal_data.paddr);
 	cvp_reg_vol_cal_cmd.cvp_vol_cal_data.cal_mem_size =
 		cal_block->cal_data.size;
+	pr_info("violet_dbg: vol cal size %zu col size %zu addr %llx handle %x\n",
+		cal_block->cal_data.size, col_data->cal_data.size,
+		(unsigned long long)cal_block->cal_data.paddr,
+		cal_block->map_data.q6map_handle);
+	print_hex_dump(KERN_INFO, "violet_dbg: vol col ", DUMP_PREFIX_OFFSET,
+		       16, 4, &cvp_reg_vol_cal_cmd.cvp_vol_cal_data.column_info[0],
+		       min_t(size_t, col_data->cal_data.size, 96), false);
+	if (cal_block->cal_data.kvaddr && cal_block->cal_data.size)
+		print_hex_dump(KERN_INFO, "violet_dbg: vol cal ",
+			       DUMP_PREFIX_OFFSET, 16, 4,
+			       cal_block->cal_data.kvaddr,
+			       min_t(size_t, cal_block->cal_data.size, 128),
+			       false);
 
 	v->cvp_state = CMD_STATUS_FAIL;
 	v->async_err = 0;
@@ -6046,10 +6069,10 @@ retry:
 	cvp_vol_step_cmd.cvp_set_vol_step.value = step;
 	cvp_vol_step_cmd.cvp_set_vol_step.ramp_duration_ms =
 					v->dev_rx.volume_ramp_duration_ms;
-	pr_debug("%s step_value:%d, ramp_duration_ms:%d\n",
-			__func__,
-			cvp_vol_step_cmd.cvp_set_vol_step.value,
-			cvp_vol_step_cmd.cvp_set_vol_step.ramp_duration_ms);
+	pr_info("violet_dbg: vol step %u -> %u of %u ramp %u ms\n",
+		v->dev_rx.volume_step_value,
+		cvp_vol_step_cmd.cvp_set_vol_step.value, common.cvp_vol_steps,
+		cvp_vol_step_cmd.cvp_set_vol_step.ramp_duration_ms);
 
 	v->cvp_state = CMD_STATUS_FAIL;
 	v->async_err = 0;
