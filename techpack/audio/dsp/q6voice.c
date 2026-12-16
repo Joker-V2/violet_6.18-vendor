@@ -3143,6 +3143,40 @@ done:
 	return ret;
 }
 
+#define VSS_DEV_CFG_EMPTY_TBL_MODULE	0x0001319C
+#define VSS_DEV_CFG_EMPTY_TBL_PARAM	0x0001319D
+
+/*
+ * violet's ACDB gives the speakerphone a device config whose 0x1319C/0x1319D
+ * table has no entries (minor version, table size 4, entry count 0), and
+ * CVD 2.3 rejects the whole config with ADSP_EBADPARAM. The empty table
+ * holds nothing, so leave it out. Each parameter is a module ID, a parameter
+ * ID, a 16-bit size with 16 reserved bits, and its data padded to 4 bytes.
+ */
+static size_t voice_strip_empty_dev_cfg_tbl(u8 *cfg, size_t size)
+{
+	size_t off = 0;
+
+	if (!cfg)
+		return size;
+	while (off + 12 <= size) {
+		u32 *h = (u32 *)(cfg + off);
+		size_t len = 12 + ALIGN(h[2] & 0xffff, 4);
+
+		if (len > size - off)
+			break;
+		if (h[0] == VSS_DEV_CFG_EMPTY_TBL_MODULE &&
+		    h[1] == VSS_DEV_CFG_EMPTY_TBL_PARAM &&
+		    (h[2] & 0xffff) == 12 && h[4] == sizeof(u32) && !h[5]) {
+			memmove(cfg + off, cfg + off + len, size - off - len);
+			size -= len;
+			continue;
+		}
+		off += len;
+	}
+	return size;
+}
+
 static int voice_send_cvp_register_dev_cfg_cmd(struct voice_data *v)
 {
 	struct cvp_register_dev_cfg_cmd cvp_reg_dev_cfg_cmd;
@@ -3193,6 +3227,12 @@ static int voice_send_cvp_register_dev_cfg_cmd(struct voice_data *v)
 		lower_32_bits(cal_block->cal_data.paddr);
 	cvp_reg_dev_cfg_cmd.cvp_dev_cfg_data.mem_address_msw =
 		msm_audio_populate_upper_32_bits(cal_block->cal_data.paddr);
+	if (!cal_block->cma_mem) {
+		cal_block->cal_data.size = voice_strip_empty_dev_cfg_tbl(
+			cal_block->cal_data.kvaddr, cal_block->cal_data.size);
+		/* the DSP reads the config straight from memory */
+		wmb();
+	}
 	cvp_reg_dev_cfg_cmd.cvp_dev_cfg_data.mem_size =
 		cal_block->cal_data.size;
 
