@@ -1994,6 +1994,7 @@ struct common_data {
 	int cvp_version;
 	bool is_avcs_version_queried;
 	bool is_per_vocoder_cal_enabled;
+	u32 cvp_vol_steps;
 	bool is_sound_focus_resp_success;
 	bool is_source_tracking_resp_success;
 	struct vss_isoundfocus_rsp_get_sectors_t soundFocusResponse;

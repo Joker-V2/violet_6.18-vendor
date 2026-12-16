@@ -29,6 +29,20 @@
 
 #define TIMEOUT_MS 1000
 
+#define VSS_ICOMMON_CAL_COLUMN_VOLUME_INDEX	0x00011358
+#define VSS_ICOMMON_CAL_COLUMN_TYPE_UINT32	0x0001135C
+
+/*
+ * violet's audio HAL sends call volume steps up to ro.config.vc_call_vol_steps,
+ * but its ACDB volume tables only hold six volume indices, and CVP rejects
+ * every step past the table with ADSP_EBADPARAM. The HAL's steps are spread
+ * over the indices of the registered table instead.
+ */
+static unsigned int hal_call_vol_steps = 11;
+module_param(hal_call_vol_steps, uint, 0644);
+MODULE_PARM_DESC(hal_call_vol_steps,
+		 "Highest call volume step the audio HAL sends");
+
 
 #define CMD_STATUS_SUCCESS 0
 #define CMD_STATUS_FAIL 1
@@ -3490,6 +3504,69 @@ done:
 	return ret;
 }
 
+/* Number of volume indices in a volume calibration table, or 0 if unknown */
+static u32 voice_vol_table_steps(struct cal_block_data *cal_block,
+				 struct cal_block_data *col_data)
+{
+	const u32 *col = (const u32 *)&((struct audio_cal_info_voc_col *)
+					col_data->cal_info)->data;
+	const u32 *tbl = cal_block->cal_data.kvaddr;
+	size_t col_words = col_data->cal_data.size / sizeof(u32);
+	size_t tbl_words = cal_block->cal_data.size / sizeof(u32);
+	u32 ncols, vol_col = U32_MAX, row_words, rows, i, top = 0;
+	bool found = false;
+
+	if (!tbl || !col_words)
+		return 0;
+	ncols = col[0];
+	if (!ncols || 1 + 3 * (size_t)ncols > col_words)
+		return 0;
+	/* Each column: ID, type and the value that matches any */
+	for (i = 0; i < ncols; i++) {
+		if (col[2 + 3 * i] != VSS_ICOMMON_CAL_COLUMN_TYPE_UINT32)
+			return 0;
+		if (col[1 + 3 * i] == VSS_ICOMMON_CAL_COLUMN_VOLUME_INDEX)
+			vol_col = i;
+	}
+	if (vol_col == U32_MAX || tbl_words < 4)
+		return 0;
+
+	/*
+	 * Two version words, then the size of the lookup table in bytes,
+	 * which starts with its row count. Each row holds its column values,
+	 * then the offset and size of its data.
+	 */
+	row_words = ncols + 2;
+	rows = tbl[3];
+	if (tbl[2] % sizeof(u32) ||
+	    tbl[2] / sizeof(u32) != 1 + (u64)rows * row_words ||
+	    3 + tbl[2] / sizeof(u32) > tbl_words)
+		return 0;
+	for (i = 0; i < rows; i++) {
+		u32 idx = tbl[4 + i * row_words + vol_col];
+
+		if (idx == U32_MAX)
+			continue;
+		top = max(top, idx);
+		found = true;
+	}
+	return found && top < 100 ? top + 1 : 0;
+}
+
+/* Spread the HAL's volume steps over the indices CVP takes */
+static u32 voice_map_vol_step(u32 step)
+{
+	u32 top;
+
+	if (!common.cvp_vol_steps)
+		return step;
+	top = common.cvp_vol_steps - 1;
+	if (hal_call_vol_steps <= top)
+		return min(step, top);
+	step = min(step, hal_call_vol_steps);
+	return DIV_ROUND_CLOSEST(step * top, hal_call_vol_steps);
+}
+
 static int voice_send_cvp_register_vol_cal_cmd(struct voice_data *v)
 {
 	struct cvp_register_vol_cal_data_cmd cvp_reg_vol_cal_cmd;
@@ -3588,6 +3665,8 @@ static int voice_send_cvp_register_vol_cal_cmd(struct voice_data *v)
 				v->async_err);
 		goto unlock;
 	}
+	common.cvp_vol_steps = voice_vol_table_steps(cal_block, col_data);
+	pr_debug("%s: %u volume steps\n", __func__, common.cvp_vol_steps);
 unlock:
 	mutex_unlock(&common.cal_data[CVP_VOCVOL_COL_CAL]->lock);
 	mutex_unlock(&common.cal_data[CVP_VOCVOL_CAL]->lock);
@@ -5804,6 +5883,7 @@ static int voice_send_vol_step_cmd(struct voice_data *v)
 	int ret = 0;
 	void *apr_cvp;
 	u16 cvp_handle;
+	u32 step;
 
 	if (v == NULL) {
 		pr_err("%s: v is NULL\n", __func__);
@@ -5817,6 +5897,9 @@ static int voice_send_vol_step_cmd(struct voice_data *v)
 	}
 	cvp_handle = voice_get_cvp_handle(v);
 
+retry:
+	step = voice_map_vol_step(v->dev_rx.volume_step_value);
+
 	/* send volume index to cvp */
 	cvp_vol_step_cmd.hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
 						APR_HDR_LEN(APR_HDR_SIZE),
@@ -5829,7 +5912,7 @@ static int voice_send_vol_step_cmd(struct voice_data *v)
 	cvp_vol_step_cmd.hdr.token = 0;
 	cvp_vol_step_cmd.hdr.opcode = VSS_IVOLUME_CMD_SET_STEP;
 	cvp_vol_step_cmd.cvp_set_vol_step.direction = VSS_IVOLUME_DIRECTION_RX;
-	cvp_vol_step_cmd.cvp_set_vol_step.value = v->dev_rx.volume_step_value;
+	cvp_vol_step_cmd.cvp_set_vol_step.value = step;
 	cvp_vol_step_cmd.cvp_set_vol_step.ramp_duration_ms =
 					v->dev_rx.volume_ramp_duration_ms;
 	pr_debug("%s step_value:%d, ramp_duration_ms:%d\n",
@@ -5852,6 +5935,19 @@ static int voice_send_vol_step_cmd(struct voice_data *v)
 		return -EINVAL;
 	}
 	if (v->async_err > 0) {
+		/* CVP already uses the index this step maps to */
+		if (v->async_err == ADSP_EALREADY)
+			return 0;
+		/*
+		 * The step is past the end of the volume table, which is
+		 * shorter than counted: spread the HAL's steps over the
+		 * indices below it and try again.
+		 */
+		if (v->async_err == ADSP_EBADPARAM && step &&
+		    (!common.cvp_vol_steps || step < common.cvp_vol_steps)) {
+			common.cvp_vol_steps = step;
+			goto retry;
+		}
 		pr_err("%s: DSP returned error[%s]\n",
 				__func__, adsp_err_get_err_str(
 				v->async_err));
