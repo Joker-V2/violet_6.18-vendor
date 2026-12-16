@@ -3179,6 +3179,40 @@ static size_t voice_strip_empty_dev_cfg_tbl(u8 *cfg, size_t size)
 	return size;
 }
 
+static void violet_dbg_dev_cfg(const u8 *p, size_t size)
+{
+	size_t off = 0;
+
+	if (!p)
+		return;
+	/* module ID, parameter ID, 16-bit size and reserved, then data */
+	while (off + 12 <= size) {
+		const u32 *h = (const u32 *)(p + off);
+		size_t psize = h[2] & 0xffff;
+
+		pr_info("violet_dbg: dev cfg @%zu module %x param %x size %zu%s\n",
+			off, h[0], h[1], psize,
+			off + 12 + psize > size ? " past end" : "");
+		if (psize <= 128)
+			print_hex_dump(KERN_INFO, "violet_dbg: dev cfg data ",
+				       DUMP_PREFIX_OFFSET, 16, 4, p + off + 12,
+				       min(psize, size - off - 12), false);
+		off += 12 + ALIGN(psize, 4);
+	}
+	if (off != size)
+		pr_info("violet_dbg: dev cfg ends at %zu of %zu\n", off, size);
+}
+
+static void violet_dbg_vocproc(const char *what, struct voice_data *v)
+{
+	pr_info("violet_dbg: %s rx %x %u Hz %u ch tx %x %u Hz %u ch topology %x/%x\n",
+		what, v->dev_rx.port_id, v->dev_rx.sample_rate,
+		v->dev_rx.no_of_channels, v->dev_tx.port_id,
+		v->dev_tx.sample_rate, v->dev_tx.no_of_channels,
+		voice_get_topology(CVP_VOC_RX_TOPOLOGY_CAL),
+		voice_get_topology(CVP_VOC_TX_TOPOLOGY_CAL));
+}
+
 static int voice_send_cvp_register_dev_cfg_cmd(struct voice_data *v)
 {
 	struct cvp_register_dev_cfg_cmd cvp_reg_dev_cfg_cmd;
@@ -3241,12 +3275,8 @@ static int voice_send_cvp_register_dev_cfg_cmd(struct voice_data *v)
 		cal_block->cal_data.size,
 		(unsigned long long)cal_block->cal_data.paddr,
 		cal_block->map_data.q6map_handle);
-	if (cal_block->cal_data.kvaddr && cal_block->cal_data.size)
-		print_hex_dump(KERN_INFO, "violet_dbg: dev cfg ",
-			       DUMP_PREFIX_OFFSET, 16, 4,
-			       cal_block->cal_data.kvaddr,
-			       min_t(size_t, cal_block->cal_data.size, 128),
-			       false);
+	violet_dbg_dev_cfg(cal_block->cal_data.kvaddr,
+			   cal_block->cal_data.size);
 
 	v->cvp_state = CMD_STATUS_FAIL;
 	v->async_err = 0;
@@ -4853,6 +4883,7 @@ static int voice_setup_vocproc(struct voice_data *v)
 		goto fail;
 	}
 	pr_debug("%s: CVP Version %d\n", __func__, common.cvp_version);
+	violet_dbg_vocproc("vocproc setup", v);
 	pr_info("violet_dbg: vocproc cvd %s cvp %d rx %d ch tx %d ch\n",
 		common.cvd_version, common.cvp_version,
 		v->dev_rx.no_of_channels, v->dev_tx.no_of_channels);
@@ -7614,6 +7645,7 @@ int voc_enable_device(uint32_t session_id)
 	pr_debug("%s: voc state=%d\n", __func__, v->voc_state);
 	mutex_lock(&v->lock);
 	if (v->voc_state == VOC_CHANGE) {
+		violet_dbg_vocproc("device switch", v);
 		ret = voice_send_tty_mode_cmd(v);
 		if (ret < 0) {
 			pr_err("%s: Sending TTY mode failed, ret=%d\n",
