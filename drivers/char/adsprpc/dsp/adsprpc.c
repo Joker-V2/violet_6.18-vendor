@@ -9298,6 +9298,9 @@ static int __init fastrpc_device_init(void)
 				me->channel[i].buf = buf;
 			}
 		}
+		/* A channel without a DSP has no restarts to follow */
+		if (!gcinfo[i].subsys)
+			continue;
 		if (IS_ERR_OR_NULL(me->channel[i].handle))
 			pr_warn("adsprpc: %s: SSR notifier register failed for %s with err %d\n",
 				__func__, gcinfo[i].subsys,
