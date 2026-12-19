@@ -195,17 +195,18 @@ static int msm_smmu_one_to_one_map(struct msm_mmu *mmu, uint32_t iova,
 
 	/*
 	 * The IOMMU core may already map the start of the splash 1:1, from
-	 * the moment it took the display over; drop that part and map it all.
+	 * the moment it took the display over. The display may still be
+	 * reading it, so keep that part and map only the rest.
 	 */
 	for (mapped = 0; mapped < size; mapped += SZ_4K)
 		if (iommu_iova_to_phys(client->domain, iova + mapped) !=
 		    dest_address + mapped)
 			break;
-	if (mapped)
-		iommu_unmap(client->domain, iova, mapped);
+	if (mapped >= size)
+		return 0;
 
-	ret = iommu_map(client->domain, iova, dest_address,
-			size, prot, GFP_KERNEL);
+	ret = iommu_map(client->domain, iova + mapped, dest_address + mapped,
+			size - mapped, prot, GFP_KERNEL);
 	if (ret)
 		pr_err("smmu map failed\n");
 
