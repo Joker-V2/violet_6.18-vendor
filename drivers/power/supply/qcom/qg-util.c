@@ -7,6 +7,7 @@
 #include <linux/cdev.h>
 #include <linux/device.h>
 #include <linux/interrupt.h>
+#include <linux/of.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
 #include <linux/rtc.h>
@@ -490,6 +491,14 @@ bool is_chan_valid(struct qpnp_qg *chip,
 		return false;
 
 	if (!chip->ext_iio_chans[chan]) {
+		/* Charger channels DT leaves out belong to absent hardware */
+		if (of_property_match_string(chip->dev->of_node,
+				"io-channel-names",
+				qg_ext_iio_chan_name[chan]) < 0) {
+			chip->ext_iio_chans[chan] = ERR_PTR(-ENODEV);
+			return false;
+		}
+
 		chip->ext_iio_chans[chan] = iio_channel_get(chip->dev,
 					qg_ext_iio_chan_name[chan]);
 		if (IS_ERR(chip->ext_iio_chans[chan])) {
