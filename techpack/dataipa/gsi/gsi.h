@@ -44,7 +44,7 @@
 
 #define GSIDBG(fmt, args...) \
 	do { \
-		dev_info(gsi_ctx->dev, "%s:%d " fmt, __func__, __LINE__, \
+		dev_dbg(gsi_ctx->dev, "%s:%d " fmt, __func__, __LINE__, \
 		## args);\
 		if (gsi_ctx) { \
 			GSI_IPC_LOGGING(gsi_ctx->ipc_logbuf, \
