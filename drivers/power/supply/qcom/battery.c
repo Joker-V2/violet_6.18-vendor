@@ -187,7 +187,8 @@ static bool is_cp_available(struct pl_data *chip)
 	int rc;
 	struct iio_channel **iio_list;
 
-	if (IS_ERR(chip->iio_chan_list_cp))
+	if (!chip->chg_param->sec_cp_present ||
+	    IS_ERR(chip->iio_chan_list_cp))
 		return false;
 
 	if (!chip->iio_chan_list_cp) {
@@ -1691,7 +1692,8 @@ static bool is_parallel_available(struct pl_data *chip)
 	int rc = 0;
 	struct iio_channel **iio_list;
 
-	if (IS_ERR(chip->iio_chan_list_smb_parallel))
+	if (!chip->chg_param->sec_pl_present ||
+	    IS_ERR(chip->iio_chan_list_smb_parallel))
 		return false;
 
 	if (!chip->iio_chan_list_smb_parallel) {

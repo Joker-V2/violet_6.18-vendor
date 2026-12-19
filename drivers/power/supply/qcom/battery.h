@@ -13,6 +13,8 @@ struct charger_param {
 	u32 hvdcp3_max_icl_ua;
 	u32 qc4_max_icl_ua;
 	u32 forced_main_fcc;
+	bool sec_cp_present;
+	bool sec_pl_present;
 	int (*iio_read)(struct device *dev, int iio_chan, int *val);
 	int (*iio_write)(struct device *dev, int iio_chan, int val);
 };

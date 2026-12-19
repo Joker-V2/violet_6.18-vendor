@@ -974,7 +974,7 @@ static bool is_cp_available(struct smb_charger *chg)
 	int rc;
 	struct iio_channel **iio_list;
 
-	if (IS_ERR(chg->iio_chan_list_cp))
+	if (!chg->sec_cp_present || IS_ERR(chg->iio_chan_list_cp))
 		return false;
 
 	if (!chg->iio_chan_list_cp) {
@@ -2905,7 +2905,7 @@ static int smblib_update_thermal_readings(struct smb_charger *chg)
 	int rc = 0, data = 0;
 	struct iio_channel **iio_list;
 
-	if (!chg->iio_chan_list_smb_parallel) {
+	if (chg->sec_pl_present && !chg->iio_chan_list_smb_parallel) {
 		iio_list = get_ext_channels(chg->dev,
 			smblib_parallel_ext_iio_chan,
 			ARRAY_SIZE(smblib_parallel_ext_iio_chan));

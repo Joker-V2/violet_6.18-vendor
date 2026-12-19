@@ -435,6 +435,8 @@ static int smb5_parse_dt_misc(struct smb5 *chip, struct device_node *node)
 		QTI_POWER_SUPPLY_CHARGER_SEC_PL ||
 		chip->dt.sec_charger_config ==
 		QTI_POWER_SUPPLY_CHARGER_SEC_CP_PL;
+	chg->chg_param.sec_cp_present = chg->sec_cp_present;
+	chg->chg_param.sec_pl_present = chg->sec_pl_present;
 
 	chg->step_chg_enabled = of_property_read_bool(node,
 				"qcom,step-charging-enable");
