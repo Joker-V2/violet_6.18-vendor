@@ -10050,6 +10050,11 @@ void ipa_pc_qmp_enable(void)
 
 	IPADBG("Enter\n");
 
+	/* The handshake goes through AOP, if DT gives IPA a mailbox to it */
+	if (!of_property_present(ipa3_ctx->master_pdev->dev.of_node,
+		"mboxes"))
+		return;
+
 	/* prepare the mailbox struct */
 	mbox_data->mbox_client.dev = &ipa3_ctx->master_pdev->dev;
 	mbox_data->mbox_client.tx_block = true;
