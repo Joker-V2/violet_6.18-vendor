@@ -1525,6 +1525,10 @@ int ipa_drop_stats_init(void)
 {
 	u32 pipe_bitmask = 0;
 
+	/* IPA v4.2 keeps no drop stats in SRAM */
+	if (!IPA_MEM_PART(stats_drop_size))
+		return 0;
+
 	/* If HOLB Monitoring is enabled, enable drop stats for USB and WLAN. */
 	if (ipa3_ctx->uc_ctx.ipa_use_uc_holb_monitor)
 		pipe_bitmask |= IPA_CLIENT_BIT_32(IPA_CLIENT_USB_CONS) |
@@ -1562,6 +1566,9 @@ int ipa_init_drop_stats(u32 pipe_bitmask)
 
 	if (!ipa3_ctx->hw_stats.enabled)
 		return 0;
+
+	if (!IPA_MEM_PART(stats_drop_size))
+		return -EOPNOTSUPP;
 
 	/* reset driver's cache */
 	memset(&ipa3_ctx->hw_stats.drop, 0, sizeof(ipa3_ctx->hw_stats.drop));
