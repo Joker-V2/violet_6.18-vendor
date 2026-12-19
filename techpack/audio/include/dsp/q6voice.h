@@ -104,6 +104,8 @@ struct device_data {
 	uint32_t port_id;
 	uint32_t volume_step_value;
 	uint32_t volume_ramp_duration_ms;
+	/* Volume index CVP uses, or U32_MAX until it takes one */
+	uint32_t cvp_vol_step;
 	uint32_t dev_mute_ramp_duration_ms;
 	uint32_t no_of_channels;
 };

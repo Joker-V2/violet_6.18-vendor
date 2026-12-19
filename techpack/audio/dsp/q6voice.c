@@ -3630,6 +3630,9 @@ static int voice_send_cvp_register_vol_cal_cmd(struct voice_data *v)
 		goto done;
 	}
 
+	/* A new volume table leaves CVP at an index of its own choosing */
+	v->dev_rx.cvp_vol_step = U32_MAX;
+
 	mutex_lock(&common.cal_data[CVP_VOCVOL_CAL]->lock);
 	mutex_lock(&common.cal_data[CVP_VOCVOL_COL_CAL]->lock);
 
@@ -5939,6 +5942,13 @@ static int voice_send_vol_step_cmd(struct voice_data *v)
 
 retry:
 	step = voice_map_vol_step(v->dev_rx.volume_step_value);
+	/*
+	 * Neighbouring HAL steps can map to the same index, and CVP answers
+	 * a step to the index it already uses with ADSP_EALREADY.
+	 */
+	if (step == v->dev_rx.cvp_vol_step)
+		return 0;
+	v->dev_rx.cvp_vol_step = U32_MAX;
 
 	/* send volume index to cvp */
 	cvp_vol_step_cmd.hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
@@ -5975,9 +5985,11 @@ retry:
 		return -EINVAL;
 	}
 	if (v->async_err > 0) {
-		/* CVP already uses the index this step maps to */
-		if (v->async_err == ADSP_EALREADY)
+		/* CVP already used the index this step maps to */
+		if (v->async_err == ADSP_EALREADY) {
+			v->dev_rx.cvp_vol_step = step;
 			return 0;
+		}
 		/*
 		 * The step is past the end of the volume table, which is
 		 * shorter than counted: spread the HAL's steps over the
@@ -5995,6 +6007,7 @@ retry:
 				v->async_err);
 		return ret;
 	}
+	v->dev_rx.cvp_vol_step = step;
 	return 0;
 }
 
@@ -10497,6 +10510,7 @@ int __init voice_init(void)
 					common.default_vol_step_val;
 		common.voice[i].dev_rx.volume_ramp_duration_ms =
 					common.default_vol_ramp_duration_ms;
+		common.voice[i].dev_rx.cvp_vol_step = U32_MAX;
 		common.voice[i].dev_rx.dev_mute_ramp_duration_ms =
 					common.default_mute_ramp_duration_ms;
 		common.voice[i].dev_tx.dev_mute_ramp_duration_ms =
