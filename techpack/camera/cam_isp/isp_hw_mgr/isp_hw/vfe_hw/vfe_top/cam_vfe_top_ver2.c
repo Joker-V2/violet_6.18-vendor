@@ -814,6 +814,13 @@ int cam_vfe_top_ver2_init(
 	top_priv->last_counter[1] = 0;
 
 	for (i = 0, j = 0; i < CAM_VFE_TOP_VER2_MUX_MAX; i++) {
+		/*
+		 * Slots past this VFE's inputs stay unavailable, or they
+		 * would pass for a CAMIF without any of its state.
+		 */
+		if (!ver2_hw_info->mux_type[i])
+			continue;
+
 		top_priv->mux_rsrc[i].res_type = CAM_ISP_RESOURCE_VFE_IN;
 		top_priv->mux_rsrc[i].hw_intf = hw_intf;
 		top_priv->mux_rsrc[i].res_state =
